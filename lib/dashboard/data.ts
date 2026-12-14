@@ -1,0 +1,185 @@
+import 'server-only';
+
+import { createClient } from '@/lib/supabase/server';
+
+export type DashboardCall = {
+  id: string;
+  customer: string;
+  phone: string;
+  startTime: string;
+  duration: number;
+  status: string;
+  language: string;
+  category: string;
+  outcome: string;
+};
+
+export type DashboardLead = {
+  id: string;
+  name: string;
+  category: string;
+  summary: string;
+  createdAt: string;
+  status: string;
+};
+
+export type DashboardFollowUp = {
+  id: string;
+  title: string;
+  customer: string;
+  dueDate: string;
+  priority: string;
+};
+
+export type DashboardData = {
+  now: string;
+  businessName: string;
+  demoMode: boolean;
+  agentStatus: string;
+  period: string;
+  userName: string;
+  userRole: string;
+  totals: { calls: number; answered: number; missed: number; customers: number; leads: number; followUps: number };
+  calls: DashboardCall[];
+  leads: DashboardLead[];
+  followUps: DashboardFollowUp[];
+  activity: { day: string; incoming: number; answered: number }[];
+  outcomes: { name: string; value: number; color: string }[];
+};
+
+const demo: DashboardData = {
+  now: '2026-12-13T00:00:00.000Z',
+  businessName: 'Malabar Dental & Implant Centre',
+  demoMode: true,
+  agentStatus: 'active',
+  period: 'Last 7 days',
+  userName: 'Alex Morgan',
+  userRole: 'Owner',
+  totals: { calls: 1284, answered: 1196, missed: 88, customers: 842, leads: 64, followUps: 12 },
+  calls: [
+    { id: '1', customer: 'Anjali Menon', phone: '+91 98470 11223', startTime: '2026-12-13T10:42:00+05:30', duration: 145, status: 'completed', language: 'Malayalam', category: 'Appointment', outcome: 'Appointment requested' },
+    { id: '2', customer: 'Rahul Nair', phone: '+91 98951 22334', startTime: '2026-12-13T10:18:00+05:30', duration: 92, status: 'completed', language: 'English', category: 'Pricing enquiry', outcome: 'Enquiry received' },
+    { id: '3', customer: 'Fathima Beevi', phone: '+91 94472 33445', startTime: '2026-12-13T09:56:00+05:30', duration: 0, status: 'no_answer', language: 'Malayalam', category: 'General enquiry', outcome: 'Unresolved' },
+    { id: '4', customer: 'Arjun Krishnan', phone: '+91 97460 44556', startTime: '2026-12-13T09:21:00+05:30', duration: 218, status: 'completed', language: 'English', category: 'Service enquiry', outcome: 'Successfully handled' },
+    { id: '5', customer: 'Meera Thomas', phone: '+91 98952 66778', startTime: '2026-12-13T08:47:00+05:30', duration: 164, status: 'completed', language: 'Malayalam', category: 'Follow-up', outcome: 'Follow-up required' },
+  ],
+  leads: [
+    { id: '1', name: 'Anjali Menon', category: 'Appointment request', summary: 'Implant consultation requested for Saturday morning.', createdAt: '2026-12-13T10:42:00+05:30', status: 'follow_up_required' },
+    { id: '2', name: 'Rahul Nair', category: 'Pricing enquiry', summary: 'Asked about clear aligner packages and EMI options.', createdAt: '2026-12-13T10:18:00+05:30', status: 'new' },
+    { id: '3', name: 'Meera Thomas', category: 'Service enquiry', summary: 'Interested in a cleaning appointment next week.', createdAt: '2026-12-13T08:47:00+05:30', status: 'contacted' },
+  ],
+  followUps: [
+    { id: '1', title: 'Confirm Saturday implant slot', customer: 'Anjali Menon', dueDate: '2026-12-13T14:00:00+05:30', priority: 'high' },
+    { id: '2', title: 'Share aligner pricing sheet', customer: 'Rahul Nair', dueDate: '2026-12-14T11:00:00+05:30', priority: 'medium' },
+    { id: '3', title: 'Retry appointment confirmation', customer: 'Fathima Beevi', dueDate: '2026-12-13T12:30:00+05:30', priority: 'high' },
+  ],
+  activity: [
+    { day: 'Mon', incoming: 48, answered: 42 }, { day: 'Tue', incoming: 63, answered: 58 },
+    { day: 'Wed', incoming: 54, answered: 49 }, { day: 'Thu', incoming: 78, answered: 70 },
+    { day: 'Fri', incoming: 69, answered: 64 }, { day: 'Sat', incoming: 92, answered: 84 },
+    { day: 'Sun', incoming: 38, answered: 34 },
+  ],
+  outcomes: [
+    { name: 'Handled', value: 56, color: '#1d8a75' }, { name: 'Enquiry', value: 22, color: '#71b7a8' },
+    { name: 'Appointment', value: 13, color: '#a8d4c9' }, { name: 'Follow-up', value: 7, color: '#e4b14f' },
+    { name: 'Unresolved', value: 2, color: '#d88c7d' },
+  ],
+};
+
+function relationName(value: unknown, fallback: string) {
+  const relation = Array.isArray(value) ? value[0] : value;
+  if (relation && typeof relation === 'object' && 'name' in relation && typeof relation.name === 'string') return relation.name;
+  return fallback;
+}
+
+async function getRenderedAt() {
+  'use cache'
+  return Date.now()
+}
+
+export async function getDashboardData(range?: string): Promise<DashboardData> {
+  const period = range === 'today' ? 'Today' : range === '30days' ? 'Last 30 days' : 'Last 7 days';
+  const nowTimestamp = await getRenderedAt();
+  const now = new Date(nowTimestamp);
+  const supabase = await createClient();
+  if (!supabase) return { ...demo, now: now.toISOString(), period };
+
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return { ...demo, now: now.toISOString(), period };
+
+  const { data: membership } = await supabase.from('business_members')
+    .select('business_id, role, businesses(name)').eq('user_id', user.id).limit(1).maybeSingle();
+  if (!membership) return { ...demo, now: now.toISOString(), period };
+
+  const businessId = membership.business_id;
+  const days = range === 'today' ? 1 : range === '30days' ? 30 : 7;
+  const from = new Date(now); from.setDate(from.getDate() - days); if (days === 1) from.setHours(0, 0, 0, 0);
+  const since = from.toISOString();
+  const [callsResult, answeredResult, missedResult, customersResult, leadsResult, followUpsResult, agentResult] = await Promise.all([
+    supabase.from('calls').select('id, customer_phone, customer_id, start_time, duration_seconds, status, language, category, outcome, customers(name)', { count: 'exact' }).eq('business_id', businessId).gte('start_time', since).order('start_time', { ascending: false }).limit(1000),
+    supabase.from('calls').select('id', { count: 'exact', head: true }).eq('business_id', businessId).gte('start_time', since).in('status', ['completed', 'answered']),
+    supabase.from('calls').select('id', { count: 'exact', head: true }).eq('business_id', businessId).gte('start_time', since).in('status', ['missed', 'failed', 'no_answer', 'busy']),
+    supabase.from('customers').select('id', { count: 'exact', head: true }).eq('business_id', businessId),
+    supabase.from('leads').select('id, category, summary, status, created_at, customers(name)', { count: 'exact' }).eq('business_id', businessId).gte('created_at', since).order('created_at', { ascending: false }).limit(5),
+    supabase.from('follow_up_tasks').select('id, title, due_date, priority, customers(name)', { count: 'exact' }).eq('business_id', businessId).eq('status', 'pending').order('due_date').limit(5),
+    supabase.from('agents').select('status').eq('business_id', businessId).order('updated_at', { ascending: false }).limit(1).maybeSingle(),
+  ]);
+  if (callsResult.error || answeredResult.error || missedResult.error || customersResult.error || leadsResult.error || followUpsResult.error || agentResult.error) return { ...demo, now: now.toISOString(), period };
+
+  const rawCalls = callsResult.data ?? [];
+  const calls = rawCalls.slice(0, 6).map((call) => ({
+    id: call.id, customer: relationName(call.customers, 'Unknown caller'),
+    phone: call.customer_phone, startTime: call.start_time || now.toISOString(), duration: call.duration_seconds,
+    status: call.status, language: call.language, category: call.category || 'General enquiry', outcome: call.outcome || '—',
+  }));
+  const leads = (leadsResult.data ?? []).map((lead) => ({
+    id: lead.id, name: relationName(lead.customers, 'New customer'),
+    category: lead.category.replaceAll('_', ' '), summary: lead.summary, createdAt: lead.created_at, status: lead.status,
+  }));
+  const followUps = (followUpsResult.data ?? []).map((task) => ({
+    id: task.id, title: task.title, customer: relationName(task.customers, 'Customer'), dueDate: task.due_date, priority: task.priority,
+  }));
+  const activity = (() => {
+    const points = range === 'today'
+      ? Array.from({ length: 8 }, (_, index) => {
+          const date = new Date(now); date.setHours(date.getHours() - (7 - index), 0, 0, 0);
+          return { key: date.toLocaleString('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hour12: false }), day: date.toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric' }), incoming: 0, answered: 0 };
+        })
+      : range === '30days'
+        ? Array.from({ length: 5 }, (_, index) => ({ key: String(4 - index), day: index === 4 ? 'This week' : `Week ${4 - index}`, incoming: 0, answered: 0 }))
+        : Array.from({ length: 7 }, (_, index) => {
+            const date = new Date(now); date.setDate(date.getDate() - (6 - index));
+            return { key: date.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }), day: date.toLocaleDateString('en-US', { timeZone: 'Asia/Kolkata', weekday: 'short' }), incoming: 0, answered: 0 };
+          });
+    const byKey = new Map(points.map((point) => [point.key, point]));
+    for (const call of rawCalls) {
+      if (!call.start_time) continue;
+      const date = new Date(call.start_time);
+      const key = range === 'today'
+        ? date.toLocaleString('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hour12: false })
+        : range === '30days'
+          ? String(Math.min(4, Math.floor((nowTimestamp - date.getTime()) / (7 * 86400000))))
+          : date.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+      const point = byKey.get(key);
+      if (!point) continue;
+      point.incoming += 1;
+      if (['completed', 'answered'].includes(call.status)) point.answered += 1;
+    }
+    return points;
+  })();
+  const outcomes = [
+    ['successfully_handled', 'Handled', '#1d8a75'], ['enquiry_received', 'Enquiry', '#71b7a8'],
+    ['appointment_requested', 'Appointment', '#a8d4c9'], ['follow_up_required', 'Follow-up', '#e4b14f'], ['unresolved', 'Unresolved', '#d88c7d'],
+  ] as const;
+  const outcomeRows = outcomes.map(([key, name, color]) => ({ name, color, value: rawCalls.filter((call) => call.outcome === key).length }));
+  const outcomeTotal = outcomeRows.reduce((sum, item) => sum + item.value, 0);
+
+  return {
+    now: now.toISOString(), businessName: relationName(membership.businesses, 'Your business'), demoMode: false, agentStatus: agentResult.data?.status ?? 'not configured', period,
+    userName: typeof user.user_metadata?.full_name === 'string' ? user.user_metadata.full_name : user.email?.split('@')[0] ?? 'Team member',
+    userRole: membership.role === 'owner' ? 'Owner' : membership.role === 'admin' ? 'Admin' : 'Staff',
+    totals: { calls: callsResult.count ?? rawCalls.length, answered: answeredResult.count ?? 0, missed: missedResult.count ?? 0, customers: customersResult.count ?? 0, leads: leadsResult.count ?? 0, followUps: followUpsResult.count ?? 0 },
+    calls, leads, followUps, activity,
+    outcomes: outcomeTotal ? outcomeRows.map((item) => ({ ...item, value: Math.round((item.value / outcomeTotal) * 100) })) : [],
+  };
+}

@@ -1,0 +1,48 @@
+import 'server-only';
+
+import { createClient } from '@/lib/supabase/server';
+
+export type CallDetail = {
+  id: string;
+  customerName: string;
+  customerPhone: string;
+  customerId: string | null;
+  startedAt: string | null;
+  endedAt: string | null;
+  duration: number;
+  direction: string;
+  language: string;
+  status: string;
+  category: string | null;
+  outcome: string | null;
+  summary: string | null;
+  transcript: { role: string; en_text?: string; indic_text?: string | null }[] | null;
+  recordingUrl: string | null;
+  followUpRequired: boolean;
+  lead: { id: string; category: string; summary: string; status: string } | null;
+};
+
+export async function getCallDetail(id: string): Promise<CallDetail | null> {
+  const supabase = await createClient();
+  if (!supabase) return null;
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return null;
+  const { data: membership } = await supabase.from('business_members').select('business_id').eq('user_id', user.id).limit(1).maybeSingle();
+  if (!membership) return null;
+  const { data: call, error } = await supabase.from('calls').select('id, customer_phone, customer_id, direction, language, start_time, end_time, duration_seconds, status, category, outcome, summary, transcript, recording_url, follow_up_required, customers(name), leads(id, category, summary, status)').eq('business_id', membership.business_id).eq('id', id).maybeSingle();
+  if (error || !call) return null;
+  const customerRelation = Array.isArray(call.customers) ? call.customers[0] : call.customers;
+  const leadRelation = Array.isArray(call.leads) ? call.leads[0] : call.leads;
+  const transcript = Array.isArray(call.transcript) ? call.transcript.filter((turn): turn is { role: string; en_text?: string; indic_text?: string | null } => Boolean(turn && typeof turn === 'object' && 'role' in turn)) : null;
+  let recordingUrl: string | null = null;
+  if (call.recording_url) {
+    try { const parsed = new URL(call.recording_url); if (parsed.protocol === 'https:') recordingUrl = parsed.toString(); } catch { recordingUrl = null; }
+  }
+  return {
+    id: call.id, customerName: customerRelation?.name || 'Unknown caller', customerPhone: call.customer_phone, customerId: call.customer_id,
+    startedAt: call.start_time, endedAt: call.end_time, duration: call.duration_seconds, direction: call.direction, language: call.language,
+    status: call.status, category: call.category, outcome: call.outcome, summary: call.summary, transcript,
+    recordingUrl, followUpRequired: call.follow_up_required,
+    lead: leadRelation ? { id: leadRelation.id, category: leadRelation.category, summary: leadRelation.summary, status: leadRelation.status } : null,
+  };
+}
