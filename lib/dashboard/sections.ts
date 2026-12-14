@@ -3,14 +3,14 @@ import 'server-only';
 import { createClient } from '@/lib/supabase/server';
 
 export type SectionRecord = Record<string, string | number | null>;
-export type SectionData = { title: string; description: string; demoMode: boolean; columns: string[]; rows: SectionRecord[]; businessName: string; userName: string; userRole: string };
+export type SectionData = { title: string; description: string; demoMode: boolean; columns: string[]; rows: SectionRecord[]; businessName: string; userName: string; userRole: string; canManageAgents: boolean };
 
 const definitions: Record<string, { title: string; description: string; table: string; select: string; columns: string[]; order: string }> = {
   calls: { title: 'Call history', description: 'Review customer calls handled by your receptionist.', table: 'calls', select: 'id, customer_phone, language, status, category, outcome, duration_seconds, start_time', columns: ['Customer phone', 'Date and time', 'Duration', 'Language', 'Status', 'Category', 'Outcome'], order: 'start_time' },
   customers: { title: 'Customers', description: 'A shared record of every customer who contacts your business.', table: 'customers', select: 'id, name, phone, email, status, total_calls, last_interaction_at', columns: ['Customer', 'Phone', 'Email', 'Status', 'Total calls', 'Last interaction'], order: 'last_interaction_at' },
   leads: { title: 'Lead pipeline', description: 'Track customer enquiries from first call through resolution.', table: 'leads', select: 'id, category, summary, status, priority, created_at, next_follow_up_at', columns: ['Enquiry', 'Summary', 'Status', 'Priority', 'Created', 'Next follow-up'], order: 'created_at' },
   'follow-ups': { title: 'Follow-ups', description: 'Keep customer promises and callbacks from slipping through.', table: 'follow_up_tasks', select: 'id, title, description, due_date, priority, status', columns: ['Task', 'Description', 'Due date', 'Priority', 'Status'], order: 'due_date' },
-  agents: { title: 'AI receptionist', description: 'Review the voice agent connected to your business.', table: 'agents', select: 'id, name, provider, provider_agent_id, status, supported_languages, updated_at', columns: ['Agent', 'Provider', 'Agent ID', 'Languages', 'Status', 'Last updated'], order: 'updated_at' },
+  agents: { title: 'AI receptionist', description: 'Link the voice agent you already configured in Sarvam to this business.', table: 'agents', select: 'id, name, provider, provider_agent_id, provider_deployment_id, supported_languages, updated_at', columns: ['Agent', 'Provider', 'Agent ID', 'Deployment ID', 'Languages', 'Link status', 'Last linked'], order: 'updated_at' },
   analytics: { title: 'Analytics', description: 'Understand call activity and the enquiries your team receives.', table: 'calls', select: 'id, language, status, category, outcome, duration_seconds, start_time', columns: ['Date and time', 'Language', 'Status', 'Category', 'Outcome', 'Duration'], order: 'start_time' },
   settings: { title: 'Business settings', description: 'Review your business profile and connected services.', table: 'businesses', select: 'id, name, industry, address, phone, email, website', columns: ['Business', 'Industry', 'Address', 'Phone', 'Email', 'Website'], order: 'created_at' },
 };
@@ -34,7 +34,7 @@ const demoRows: Record<string, SectionRecord[]> = {
     { Task: 'Confirm Saturday implant slot', Description: 'Confirm appointment time with the customer.', 'Due date': 'Today, 2:00 PM', Priority: 'High', Status: 'Pending' },
     { Task: 'Share aligner pricing sheet', Description: 'Send the clear aligner consultation breakdown.', 'Due date': 'Tomorrow, 11:00 AM', Priority: 'Medium', Status: 'Pending' },
   ],
-  agents: [{ Agent: 'Malabar Clinic AI Receptionist', Provider: 'Sarvam AI', 'Agent ID': 'Dental-Clin-c55beddd-db1c', Languages: 'Malayalam, English', Status: 'Active', 'Last updated': 'Dec 13, 2026' }],
+  agents: [],
   analytics: [
     { 'Date and time': 'Today, 10:42 AM', Language: 'Malayalam', Status: 'Completed', Category: 'Appointment request', Outcome: 'Appointment requested', Duration: '2m 25s' },
     { 'Date and time': 'Today, 10:18 AM', Language: 'English', Status: 'Completed', Category: 'Pricing enquiry', Outcome: 'Enquiry received', Duration: '1m 32s' },
@@ -51,14 +51,14 @@ function mapRow(section: string, row: Record<string, unknown>): SectionRecord {
     case 'follow-ups': return { id: row.id as string, Task: row.title as string, Description: row.description as string || '—', 'Due date': date(row.due_date), Priority: row.priority as string, Status: row.status === 'pending' && typeof row.due_date === 'string' && new Date(row.due_date) < new Date() ? 'overdue' : row.status as string };
     case 'analytics': return { id: row.id as string, 'Date and time': date(row.start_time), Language: row.language as string, Status: row.status as string, Category: row.category as string | null, Outcome: row.outcome as string | null, Duration: `${Math.floor(Number(row.duration_seconds) / 60)}m ${String(Number(row.duration_seconds) % 60).padStart(2, '0')}s` };
     case 'settings': return { id: row.id as string, Business: row.name as string, Industry: row.industry as string | null, Address: row.address as string | null, Phone: row.phone as string | null, Email: row.email as string | null, Website: row.website as string | null };
-    default: return { id: row.id as string, Agent: row.name as string, Provider: row.provider as string, 'Agent ID': row.provider_agent_id as string, Languages: Array.isArray(row.supported_languages) ? row.supported_languages.join(', ') : '—', Status: row.status as string, 'Last updated': date(row.updated_at) };
+    default: return { id: row.id as string, Agent: row.name as string, Provider: row.provider as string, 'Agent ID': row.provider_agent_id as string, 'Deployment ID': row.provider_deployment_id as string | null, Languages: Array.isArray(row.supported_languages) ? row.supported_languages.join(', ') : '—', 'Link status': 'Linked', 'Last linked': date(row.updated_at) };
   }
 }
 
 export async function getSectionData(section: string): Promise<SectionData | null> {
   const definition = definitions[section];
   if (!definition) return null;
-  const build = (demoMode: boolean, rows: SectionRecord[], businessName = 'Malabar Dental & Implant Centre', userName = 'Alex Morgan', userRole = 'Owner'): SectionData => ({ title: definition.title, description: definition.description, demoMode, columns: definition.columns, rows, businessName, userName, userRole });
+  const build = (demoMode: boolean, rows: SectionRecord[], businessName = 'Malabar Dental & Implant Centre', userName = 'Alex Morgan', userRole = 'Owner', canManageAgents = false): SectionData => ({ title: definition.title, description: definition.description, demoMode, columns: definition.columns, rows, businessName, userName, userRole, canManageAgents });
   const supabase = await createClient();
   if (!supabase) return build(true, demoRows[section] ?? []);
   const { data: { user } } = await supabase.auth.getUser();
@@ -71,6 +71,7 @@ export async function getSectionData(section: string): Promise<SectionData | nul
   const businessName = relation && typeof relation.name === 'string' ? relation.name : 'Your business';
   const userName = typeof user.user_metadata?.full_name === 'string' ? user.user_metadata.full_name : user.email?.split('@')[0] ?? 'Team member';
   const userRole = membership.role === 'owner' ? 'Owner' : membership.role === 'admin' ? 'Admin' : 'Staff';
-  if (error) return build(false, [], businessName, userName, userRole);
-  return build(false, (data ?? []).map((row) => mapRow(section, row)), businessName, userName, userRole);
+  const canManageAgents = membership.role === 'owner' || membership.role === 'admin';
+  if (error) return build(false, [], businessName, userName, userRole, canManageAgents);
+  return build(false, (data ?? []).map((row) => mapRow(section, row)), businessName, userName, userRole, canManageAgents);
 }

@@ -234,3 +234,12 @@ Keep these notes factual and concise. Do not record real secrets, passwords, cus
 
 - Wrapped `DropdownMenuLabel` in `DropdownMenuGroup` in `components/auth/account-menu.tsx`. The local shadcn dropdown wrapper maps labels to Base UI `Menu.GroupLabel`, which requires a `Menu.Group` context.
 - No behavior or database changes. `bun run typecheck` passed, and Next MCP reports no current compilation issues or runtime errors. The authenticated account menu itself could not be opened in the browser automation session because it is signed out.
+
+
+## 17. Sarvam agent linking UI (2026-12-14)
+
+- Added a “Connect agent” workflow to the AI receptionist page. Business owners and admins can save the agent name, Sarvam agent ID, optional deployment ID, and supported languages for the active business. The server action checks authentication and role before writing through Supabase RLS.
+- Existing agent IDs can be submitted again later with a deployment ID to update the business mapping. The page distinguishes an agent linked in Callwell from a live verified call sync; the latter still requires a matching Sarvam webhook event.
+- Updated the agent table to show deployment ID and removed the fabricated demo agent row. Existing `agents` schema already supports nullable `provider_deployment_id`; no migration or new environment variables are needed.
+- Files changed: `components/agents/agent-connection.tsx`, `components/dashboard/section-view.tsx`, `app/actions.ts`, `lib/dashboard/sections.ts`, `app/globals.css`, and this document.
+- Verification: `bun run typecheck` and `git diff --check` pass. Next.js dev diagnostics report no compilation or runtime errors. Browser navigation to `/agents` redirected to `/login`, so the authenticated form state could not be inspected in the current browser session. Live Sarvam event delivery remains unverified until a real event arrives.

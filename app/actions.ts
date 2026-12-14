@@ -1,6 +1,7 @@
 'use server';
 
 import { redirect } from 'next/navigation';
+import { revalidatePath } from 'next/cache';
 import { createClient } from '@/lib/supabase/server';
 
 export async function signIn(formData: FormData) {
@@ -105,6 +106,53 @@ export async function createWorkspaceRecord(section: string, formData: FormData)
   }
 
   return { error: 'This record type cannot be created here.' };
+}
+
+export async function connectSarvamAgent(formData: FormData) {
+  const supabase = await createClient();
+  if (!supabase) return { error: 'Connect Supabase before linking a voice agent.' };
+
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return { error: 'Sign in before linking a voice agent.' };
+
+  const { data: membership } = await supabase
+    .from('business_members')
+    .select('business_id, role')
+    .eq('user_id', user.id)
+    .limit(1)
+    .maybeSingle();
+  if (!membership) return { error: 'Your account is not connected to a business workspace.' };
+  if (!['owner', 'admin'].includes(membership.role)) {
+    return { error: 'Only a business owner or admin can link a voice agent.' };
+  }
+
+  const agentId = String(formData.get('provider_agent_id') ?? '').trim();
+  const name = String(formData.get('name') ?? '').trim();
+  const deploymentId = String(formData.get('provider_deployment_id') ?? '').trim();
+  const supportedLanguages = formData
+    .getAll('supported_languages')
+    .filter((value): value is string => typeof value === 'string' && ['Malayalam', 'English'].includes(value));
+
+  if (agentId.length < 3 || agentId.length > 200) return { error: 'Enter a valid Sarvam agent ID.' };
+  if (name.length < 2 || name.length > 120) return { error: 'Enter an agent name between 2 and 120 characters.' };
+  if (deploymentId.length > 200) return { error: 'Deployment ID must be 200 characters or fewer.' };
+  if (supportedLanguages.length === 0) return { error: 'Select at least one supported language.' };
+
+  const { error } = await supabase.from('agents').upsert({
+    business_id: membership.business_id,
+    provider: 'sarvam',
+    provider_agent_id: agentId,
+    provider_deployment_id: deploymentId || null,
+    name,
+    status: 'active',
+    supported_languages: [...new Set(supportedLanguages)],
+  }, { onConflict: 'business_id,provider,provider_agent_id' });
+
+  if (error?.code === '23505') return { error: 'This Sarvam agent is already linked to the business.' };
+  if (error) return { error: 'Could not link the Sarvam agent. Check your workspace access and try again.' };
+
+  revalidatePath('/agents');
+  return { success: 'Sarvam agent linked to this business.' };
 }
 
 export async function updateRecordStatus(section: string, recordId: string, status: string) {
