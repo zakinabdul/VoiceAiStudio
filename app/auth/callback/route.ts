@@ -5,7 +5,9 @@ export async function GET(request: NextRequest) {
   const { searchParams, origin } = request.nextUrl;
   const code = searchParams.get('code');
   const next = searchParams.get('next') ?? '/';
-  const destination = next.startsWith('/') && !next.startsWith('//') ? next : '/';
+  const destination = ['/', '/onboarding', '/reset-password'].includes(next)
+    ? next
+    : '/';
   if (code) {
     const supabase = await createClient();
     if (supabase) {

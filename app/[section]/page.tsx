@@ -5,17 +5,43 @@ import SectionView from '@/components/dashboard/section-view';
 import { getSectionData } from '@/lib/dashboard/sections';
 
 export function generateStaticParams() {
-  return ['calls', 'customers', 'leads', 'follow-ups', 'agents', 'analytics', 'settings'].map((section) => ({ section }));
+  return [
+    'calls',
+    'customers',
+    'leads',
+    'follow-ups',
+    'agents',
+    'analytics',
+    'settings',
+  ].map((section) => ({ section }));
 }
 
-export default function SectionPage({ params }: { params: Promise<{ section: string }> }) {
-  return <Suspense fallback={<div className="route-loading">Loading your workspace…</div>}><SectionContent params={params} /></Suspense>;
+type Props = {
+  params: Promise<{ section: string }>;
+  searchParams: Promise<{ batch?: string }>;
+};
+export default function SectionPage(props: Props) {
+  return (
+    <Suspense
+      fallback={<div className="route-loading">Loading your workspace…</div>}
+    >
+      <SectionContent {...props} />
+    </Suspense>
+  );
 }
 
-async function SectionContent({ params }: { params: Promise<{ section: string }> }) {
+async function SectionContent({ params, searchParams }: Props) {
   await io();
   const { section } = await params;
-  const data = await getSectionData(section);
+  const value = Number((await searchParams).batch);
+  const batch =
+    Number.isSafeInteger(value) &&
+    value > 0 &&
+    value <= 100000 &&
+    section !== 'settings'
+      ? value
+      : 1;
+  const data = await getSectionData(section, batch);
   if (!data) notFound();
-  return <SectionView section={section} data={data} />;
+  return <SectionView key={section + batch} section={section} data={data} />;
 }

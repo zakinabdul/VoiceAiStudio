@@ -24,8 +24,14 @@ export async function ingestSarvamWebhook(params: {
   headersObj: Record<string, string>;
   signatureVerified: boolean;
   mode: 'live_verified' | 'test_mode';
-  overrideBusinessId?: string | null;
 }): Promise<IngestResult> {
+  if (!params.signatureVerified || params.mode !== 'live_verified')
+    return {
+      ok: false,
+      statusCode: 401,
+      mode: params.mode,
+      message: 'Signature required',
+    };
   const normalizedResult = normalizeSarvamWebhookPayload(params.rawPayload);
 
   if (!normalizedResult.ok) {
@@ -59,20 +65,13 @@ export async function ingestSarvamWebhook(params: {
   const eventId = `sarvam:${normalized.provider_event_type}:${normalized.provider_call_id}`;
   const admin = createAdminClient();
 
-  // If Supabase Admin isn't configured yet, return a clearly labeled dry-run test output
-  if (!admin) {
+  if (!admin)
     return {
-      ok: true,
-      statusCode: 200,
+      ok: false,
+      statusCode: 503,
       mode: params.mode,
-      dryRun: true,
-      eventId,
-      normalized,
-      message:
-        'Payload validated and normalized in Test Mode (Supabase service role not configured yet — database write skipped).',
+      message: 'Call storage unavailable',
     };
-  }
-
   // 1. Idempotency check against webhook_events
   const { data: existingEvent } = await admin
     .from('webhook_events')
@@ -134,7 +133,10 @@ export async function ingestSarvamWebhook(params: {
 
   const webhookEventRowId = webhookRow.id;
 
-  const markFailed = async (errorMessage: string, statusCode = 422): Promise<IngestResult> => {
+  const markFailed = async (
+    errorMessage: string,
+    statusCode = 422,
+  ): Promise<IngestResult> => {
     await admin
       .from('webhook_events')
       .update({
@@ -155,104 +157,28 @@ export async function ingestSarvamWebhook(params: {
   };
 
   try {
-    // 3. Resolve business_id and agent_id
-    let businessId: string | null =
-      params.overrideBusinessId ?? normalized.business_id ?? null;
-    let agentId: string | null = null;
-
-    if (businessId) {
-      const { data: biz } = await admin
-        .from('businesses')
-        .select('id')
-        .eq('id', businessId)
-        .maybeSingle();
-      if (!biz) businessId = null;
-    }
-
-    // Match by provider_deployment_id or provider_agent_id
-    if (!businessId && normalized.provider_deployment_id) {
-      const { data: matchedAgent } = await admin
-        .from('agents')
-        .select('id, business_id')
-        .eq('provider', 'sarvam')
-        .eq('provider_deployment_id', normalized.provider_deployment_id)
-        .limit(1)
-        .maybeSingle();
-      if (matchedAgent) {
-        businessId = matchedAgent.business_id;
-        agentId = matchedAgent.id;
-      }
-    }
-
-    if (!businessId) {
-      const { data: matchedAgent } = await admin
-        .from('agents')
-        .select('id, business_id')
-        .eq('provider', 'sarvam')
-        .eq('provider_agent_id', normalized.provider_agent_id)
-        .limit(1)
-        .maybeSingle();
-      if (matchedAgent) {
-        businessId = matchedAgent.business_id;
-        agentId = matchedAgent.id;
-      }
-    }
-
-    if (!businessId && process.env.SARVAM_DEFAULT_BUSINESS_ID?.trim()) {
-      businessId = process.env.SARVAM_DEFAULT_BUSINESS_ID.trim();
-    }
-
-    if (!businessId) {
-      const { data: firstBiz } = await admin
-        .from('businesses')
-        .select('id')
-        .order('created_at', { ascending: true })
-        .limit(1)
-        .maybeSingle();
-      if (firstBiz) {
-        businessId = firstBiz.id;
-      }
-    }
-
-    if (!businessId) {
-      return await markFailed(
-        'No matching business found for incoming Sarvam webhook. Create a business or set SARVAM_DEFAULT_BUSINESS_ID.',
-        422
-      );
-    }
-
-    // Ensure agent record exists for this business
-    if (!agentId) {
-      const { data: existingAgent } = await admin
-        .from('agents')
-        .select('id')
-        .eq('business_id', businessId)
-        .eq('provider', 'sarvam')
-        .eq('provider_agent_id', normalized.provider_agent_id)
-        .maybeSingle();
-
-      if (existingAgent) {
-        agentId = existingAgent.id;
-      } else {
-        const { data: createdAgent } = await admin
-          .from('agents')
-          .insert({
-            business_id: businessId,
-            provider: 'sarvam',
-            provider_agent_id: normalized.provider_agent_id,
-            provider_deployment_id: normalized.provider_deployment_id,
-            name: `Sarvam Agent (${normalized.provider_agent_id})`,
-            status: 'active',
-            supported_languages: ['Malayalam', 'English'],
-          })
-          .select('id')
-          .single();
-        agentId = createdAgent?.id ?? null;
-      }
-    }
+    // Only an unambiguous active mapping can route a signed call.
+    const { data: agent, error: lookupError } = await admin
+      .from('agents')
+      .select('id,business_id,provider_deployment_id,status')
+      .eq('provider', 'sarvam')
+      .eq('provider_agent_id', normalized.provider_agent_id)
+      .maybeSingle();
+    if (lookupError) return markFailed('Agent lookup failed or ambiguous', 503);
+    if (
+      !agent ||
+      agent.status !== 'active' ||
+      (normalized.direction === 'incoming' &&
+        agent.provider_deployment_id &&
+        agent.provider_deployment_id !== normalized.provider_deployment_id)
+    )
+      return markFailed('No active agent matches this delivery');
+    const businessId = agent.business_id;
+    const agentId = agent.id;
 
     // 4. Upsert customer without creating duplicates on (business_id, phone)
-    const nowIso = normalized.end_time ?? normalized.start_time ?? new Date().toISOString();
+    const nowIso =
+      normalized.end_time ?? normalized.start_time ?? new Date().toISOString();
     const { data: existingCustomer } = await admin
       .from('customers')
       .select('id, name, total_calls')
@@ -263,7 +189,7 @@ export async function ingestSarvamWebhook(params: {
     let customerId: string;
     if (existingCustomer) {
       customerId = existingCustomer.id;
-      await admin
+      const { error: customerUpdateError } = await admin
         .from('customers')
         .update({
           name: existingCustomer.name ?? normalized.customer_name,
@@ -271,6 +197,7 @@ export async function ingestSarvamWebhook(params: {
           total_calls: (existingCustomer.total_calls ?? 0) + 1,
         })
         .eq('id', customerId);
+      if (customerUpdateError) return markFailed('Customer update failed', 500);
     } else {
       const { data: insertedCustomer, error: customerError } = await admin
         .from('customers')
@@ -288,7 +215,10 @@ export async function ingestSarvamWebhook(params: {
         .single();
 
       if (customerError || !insertedCustomer) {
-        return await markFailed(`Failed to upsert customer: ${customerError?.message}`, 500);
+        return await markFailed(
+          `Failed to upsert customer: ${customerError?.message}`,
+          500,
+        );
       }
       customerId = insertedCustomer.id;
     }
@@ -348,7 +278,10 @@ export async function ingestSarvamWebhook(params: {
           message: 'Call already recorded for this provider_call_id.',
         };
       }
-      return await markFailed(`Failed to insert call: ${callError?.message}`, 500);
+      return await markFailed(
+        `Failed to insert call: ${callError?.message}`,
+        500,
+      );
     }
 
     const callId = callRow.id;
@@ -357,11 +290,11 @@ export async function ingestSarvamWebhook(params: {
     let leadId: string | null = null;
     const shouldCreateLead = Boolean(
       normalized.category ||
-        normalized.intent ||
-        (normalized.summary &&
-          normalized.status !== 'no_answer' &&
-          normalized.status !== 'busy' &&
-          normalized.status !== 'failed')
+      normalized.intent ||
+      (normalized.summary &&
+        normalized.status !== 'no_answer' &&
+        normalized.status !== 'busy' &&
+        normalized.status !== 'failed'),
     );
 
     if (shouldCreateLead) {
@@ -381,7 +314,8 @@ export async function ingestSarvamWebhook(params: {
           source: 'ai_voice_call',
           status: normalized.follow_up_required ? 'follow_up_required' : 'new',
           priority:
-            normalized.category === 'appointment_request' || normalized.follow_up_required
+            normalized.category === 'appointment_request' ||
+            normalized.follow_up_required
               ? 'high'
               : 'medium',
           next_follow_up_at: normalized.follow_up_required
@@ -391,15 +325,22 @@ export async function ingestSarvamWebhook(params: {
         .select('id')
         .single();
 
-      leadId = leadRow?.id ?? null;
+      if (!leadRow)
+        return markFailed('Lead creation failed after saving the call', 500);
+      leadId = leadRow.id;
     }
 
     // 7. Auto-create Follow-up Task when follow_up_required is true
     let followUpTaskId: string | null = null;
     if (normalized.follow_up_required) {
       const hoursAhead =
-        normalized.category === 'appointment_request' || normalized.status === 'missed' ? 4 : 24;
-      const dueDate = new Date(Date.now() + hoursAhead * 60 * 60 * 1000).toISOString();
+        normalized.category === 'appointment_request' ||
+        normalized.status === 'missed'
+          ? 4
+          : 24;
+      const dueDate = new Date(
+        Date.now() + hoursAhead * 60 * 60 * 1000,
+      ).toISOString();
       const callerLabel = normalized.customer_name || normalized.customer_phone;
       const taskTitle =
         normalized.status === 'no_answer' || normalized.status === 'missed'
@@ -416,20 +357,26 @@ export async function ingestSarvamWebhook(params: {
           lead_id: leadId,
           call_id: callId,
           title: taskTitle,
-          description: normalized.summary ?? normalized.intent ?? 'Created automatically from Sarvam call event.',
+          description:
+            normalized.summary ??
+            normalized.intent ??
+            'Created automatically from Sarvam call event.',
           due_date: dueDate,
-          priority: normalized.category === 'appointment_request' ? 'high' : 'medium',
+          priority:
+            normalized.category === 'appointment_request' ? 'high' : 'medium',
           status: 'pending',
           notification_channel: 'dashboard',
         })
         .select('id')
         .single();
 
-      followUpTaskId = taskRow?.id ?? null;
+      if (!taskRow)
+        return markFailed('Task creation failed after saving the call', 500);
+      followUpTaskId = taskRow.id;
     }
 
     // 8. Mark webhook processed
-    await admin
+    const { error: completionError } = await admin
       .from('webhook_events')
       .update({
         business_id: businessId,
@@ -438,15 +385,29 @@ export async function ingestSarvamWebhook(params: {
       })
       .eq('id', webhookEventRowId);
 
-    // 9. Non-blocking n8n dispatch if configured
-    void dispatchN8nWorkflowEvent('call.completed', {
+    if (completionError) return markFailed('Could not finalize webhook', 500);
+    const ids = {
       business_id: businessId,
       call_id: callId,
       customer_id: customerId,
       lead_id: leadId,
       follow_up_task_id: followUpTaskId,
-      normalized,
-    });
+    };
+    const deliveries = await Promise.all([
+      dispatchN8nWorkflowEvent('call.completed', {
+        ...ids,
+        status: normalized.status,
+      }),
+      ...(leadId ? [dispatchN8nWorkflowEvent('lead.created', ids)] : []),
+      ...(followUpTaskId
+        ? [dispatchN8nWorkflowEvent('follow_up.created', ids)]
+        : []),
+    ]);
+    if (
+      process.env.N8N_WEBHOOK_URL &&
+      deliveries.some((item) => !item.dispatched)
+    )
+      console.warn('Automation delivery incomplete', eventId);
 
     return {
       ok: true,
@@ -463,8 +424,10 @@ export async function ingestSarvamWebhook(params: {
     };
   } catch (error) {
     return await markFailed(
-      error instanceof Error ? error.message : 'Unexpected webhook ingestion error',
-      500
+      error instanceof Error
+        ? error.message
+        : 'Unexpected webhook ingestion error',
+      500,
     );
   }
 }

@@ -98,7 +98,7 @@ Business-owned records include `business_id`. The migration adds supporting inde
 - Premium responsive shell with dark sidebar, navigation, metric cards, call activity chart, outcomes panel, recent calls, recent leads, and follow-up reminders.
 - Supabase-backed aggregation/query logic exists. Empty workspace data correctly produces zero/empty states; demo fallback values are examples and must remain labeled as demo.
 - Date range UI includes Today, Last 7 days, and Last 30 days. Verify date boundaries and every metric against real rows before production use.
-- The dashboard's current timestamp is produced in a `use cache` function for deterministic prerendering. Request-time reads needed by Supabase auth occur behind the existing Suspense boundaries.
+- The dashboard takes one request-time timestamp after `io()` and uses IST calendar days. Request-time reads needed by Supabase auth occur behind the existing Suspense boundaries.
 
 ### Calls (`/calls`, `/calls/[id]`)
 
@@ -124,7 +124,7 @@ Business-owned records include `business_id`. The migration adds supporting inde
 
 ### AI receptionist (`/agents`)
 
-- Read-only agent/provider display is present. There is no visual agent builder. Agent provisioning and advanced configuration remain administrator-managed.
+- Owners and admins can link agents and inspect signed delivery history. There is no visual agent builder. Agent provisioning and advanced configuration remain administrator-managed.
 
 ### Analytics (`/analytics`)
 
@@ -132,14 +132,14 @@ Business-owned records include `business_id`. The migration adds supporting inde
 
 ### Settings (`/settings`)
 
-- Basic business/integration presentation exists. Business profile editing, team invitations/role management/removal, and notification preference editing remain future work.
+- Owners and admins can edit business details. Team management and notification preferences remain pending.
 
 ## 8. Sarvam integration status
 
 - Endpoint: `POST /api/webhooks/sarvam`; `GET` reports endpoint status/mode.
 - HMAC verification expects `Sarvam-Signature` and `Sarvam-Timestamp` when `SARVAM_WEBHOOK_SECRET` is set. The configured secret must be server-only.
 - Provider schemas and a mapping layer normalize the supported inbound/outbound event shapes; ingestion handles event storage, duplicate handling, customer association, and available lead/follow-up creation.
-- When the signing secret is absent, the endpoint reports/uses test mode. That is not evidence of a live, verified Sarvam connection.
+- POST requires a signature and configured server storage. GET reports configuration only.
 - Sarvam MCP can help configure/manage Sarvam resources; it does not host this Next.js webhook. Sarvam needs a public HTTPS deployment URL for direct calls. Local webhook testing from Sarvam would require a secure public tunnel.
 - Real provider payload compatibility, signature generation, retries/idempotency, database writes, and a real completed call still require an end-to-end test.
 
@@ -153,7 +153,6 @@ See `.env.example` for names. Configure values in ignored `.env.local` for local
 - `NEXT_PUBLIC_APP_URL`
 - `SARVAM_WEBHOOK_SECRET` — server-only signing secret
 - `SARVAM_API_KEY` — optional, server-only
-- `SARVAM_DEFAULT_BUSINESS_ID` — optional provider-to-business mapping fallback
 - `N8N_WEBHOOK_URL`, `N8N_WEBHOOK_SECRET` — optional server-side automation
 
 Set Supabase Auth site/redirect URLs for localhost during local development and the exact Vercel domain after deploy. Never put actual credentials in `followup.md`, source control, browser code, or screenshots.
@@ -165,7 +164,7 @@ Set Supabase Auth site/redirect URLs for localhost during local development and 
 3. **First owner setup:** sign in, create a business via `/onboarding`, confirm an owner membership and business record exist, then inspect the business dashboard.
 4. **Business iteration:** verify empty states, then manually add a customer, lead, and follow-up; update statuses; inspect details; confirm workspace scoping and that counts reflect stored rows.
 5. **Core data quality:** validate duplicate phone handling, call/customer linkage, real date filters, CSV exports, RLS isolation, and error/loading states.
-6. **Webhook test mode:** exercise the webhook with documented sample events locally or through an approved public tunnel; verify raw event, normalized call, customer, lead, and follow-up behavior. Keep test mode visibly identified.
+6. **Webhook tests** — run `bun test` with fixtures, then verify a signed event against a staging workspace.
 7. **Vercel deployment:** deploy only after local auth and database setup work. Add environment variables without exposing secrets, set Supabase redirects, then verify deployed sign-in, onboarding, and workspace queries.
 8. **Sarvam live setup:** configure Sarvam's webhook with `https://<vercel-domain>/api/webhooks/sarvam`; no custom static auth header is expected because the app verifies Sarvam signature/timestamp headers. Add the returned signing secret to Vercel server env and redeploy.
 9. **Live call validation:** make a controlled real call, verify signature and ingestion, confirm no duplicate records on retry, and inspect dashboard/call/customer/lead/task records. Only then mark Sarvam connected.
@@ -199,7 +198,7 @@ Set Supabase Auth site/redirect URLs for localhost during local development and 
 
 ## 12. Recent implementation note
 
-For the Next.js blocking-current-time Insight, `/` and `/onboarding` now await `io()` inside their existing Suspense-wrapped content before request-time Supabase auth/data work. Dashboard display/date calculations use a timestamp from a cached producer so server/client rendering is deterministic. The Next dev MCP reported no runtime errors after browser reload; the browser was unauthenticated and therefore redirected to `/login`, so authenticated content and fallback resolution remain to be checked after signing in.
+For the Next.js blocking-current-time Insight, `/` and `/onboarding` now await `io()` inside their existing Suspense-wrapped content before request-time Supabase auth/data work. The cached timestamp was subsequently replaced in section 18. The Next dev MCP reported no runtime errors after browser reload; the browser was unauthenticated and therefore redirected to `/login`, so authenticated content and fallback resolution remain to be checked after signing in.
 
 ## 13. Living-document update rule
 
@@ -243,3 +242,31 @@ Keep these notes factual and concise. Do not record real secrets, passwords, cus
 - Updated the agent table to show deployment ID and removed the fabricated demo agent row. Existing `agents` schema already supports nullable `provider_deployment_id`; no migration or new environment variables are needed.
 - Files changed: `components/agents/agent-connection.tsx`, `components/dashboard/section-view.tsx`, `app/actions.ts`, `lib/dashboard/sections.ts`, `app/globals.css`, and this document.
 - Verification: `bun run typecheck` and `git diff --check` pass. Next.js dev diagnostics report no compilation or runtime errors. Browser navigation to `/agents` redirected to `/login`, so the authenticated form state could not be inspected in the current browser session. Live Sarvam event delivery remains unverified until a real event arrives.
+
+## 18. Workspace redesign and rollout (2026-12-15)
+
+- Reusable brand, waveform, account pages, workspace navigation, responsive styles and business profile form live under `components` and `app`. The dashboard opens a follow-up dialog, uses IST day boundaries and surfaces query failures. The customer form normalizes Indian phone numbers. Analytics shows status counts and shares for the filtered set. Sections support sets of 100 records, with search, board and CSV limited to the selected set. Overview charts sample the latest 1,000 calls at most.
+- `app/api/webhooks/sarvam`, `lib/sarvam` and `lib/dashboard/sections.ts` now require a valid signature and server storage for ingestion. Routing requires one active mapping by agent ID and matches any configured deployment ID on incoming calls. Metadata and default workspace routing are ignored. No new migration or environment names. Remove obsolete SARVAM_DEFAULT_BUSINESS_ID. The agent page shows recent matching signed processing evidence to owners/admins from up to 100 events.
+- Local SUPABASE_SERVICE_ROLE_KEY was a placeholder. Supply the actual server-only value through the deployment's environment manager. Verify the initial migration and workspace permissions. Configure a stored [Sarvam webhook](https://docs.sarvam.ai/voice-agents/api/deployments/webhooks/webhook-payload) targeting the public HTTPS deployment at `/api/webhooks/sarvam`. Attach its webhook_id to the deployment and store the matching SARVAM_WEBHOOK_SECRET. After redeploy, GET should report configured. Complete one controlled call, refresh AI receptionist, check the customer, call and applicable lead/task, then retry the same event and confirm counts stay unchanged.
+- Verified locally with TypeScript, production build in an isolated copy, lint (four existing warnings in the Modernize hook), and six Bun tests including mocked database routing, duplicate handling and n8n delivery. Browser checks covered account pages, the demo overview, follow-up dialog and mobile navigation destinations. No live Supabase, provider call, n8n execution or Vercel deployment was verified.
+- Before launch, validate authenticated CRUD and tenant isolation, prove agent ownership before accepting links from untrusted workspaces, review recording and transcript access and test concurrent delivery. Ingestion still uses multiple writes. A partial failure can require manual reconciliation before retry. Use a transactional database function and durable delivery queue before relying on automatic recovery. Assignment, team management, full analytics and notification preferences remain open.
+
+### When to add n8n
+
+Core call storage, customer linking, lead and task creation work independently of n8n. Leave both n8n settings empty until an external action is wanted. No n8n workflow has been provisioned.
+
+| Trigger | When to enable | Workflow action |
+| --- | --- | --- |
+| call.completed | After validating signed calls, if external reporting or missed-call alerts are needed | Route by data.status. The event means processing finished, including unanswered attempts. |
+| lead.created | When sales needs a handoff outside Callwell | Notify the responsible team or upsert a CRM record by business_id and lead_id. |
+| follow_up.created | When staff need immediate assignment notifications | Use business_id and follow_up_task_id to find the task. Manual and automatic creation both emit events. |
+| Scheduled reminder | Before promising due-time or overdue alerts | Run every 10–15 minutes and read currently open tasks through a scoped integration. Skip cancelled, completed or rescheduled items and deduplicate each due-time alert. |
+| Scheduled digest | Only if managers want a recurring report | Aggregate the prior business day per workspace at the agreed local time. |
+
+Use one authenticated HTTPS POST receiver with header auth named X-Webhook-Secret matching N8N_WEBHOOK_SECRET. Set N8N_WEBHOOK_URL to the production receiver URL. Switch on body.event. Each request carries event, timestamp and data with business_id and relevant record IDs. Call events include status. Phone numbers, transcripts and recordings are omitted. Route recipients from a trusted business mapping and deduplicate by workspace, event and record ID. Related events may arrive in any order. Return a 2xx within five seconds after accepting the event. Failed dispatches are logged without automatic replay. Scheduled workflows need their own scoped read access and are not triggered by the app.
+
+## 19. Deployment and Test Agent checks
+
+- Production URL supplied by the owner is https://callwell-dev.vercel.app. Before this release the public webhook GET returned HTTP 200 with the old live_verified label, which checked secret presence alone. New code reports configured or configuration_required. Check the deployed URL after publishing.
+- A read-only Supabase check with the updated local key found one active agent, zero calls linked to it and zero signed, processed events for its business. Vercel environment values are separate. Set NEXT_PUBLIC_APP_URL to the public origin in Production, verify the two public Supabase variables, SUPABASE_SERVICE_ROLE_KEY and SARVAM_WEBHOOK_SECRET there, then deploy. Keep localhost in local development.
+- Previous calls were made through Sarvam Test Agent. Use Monitor → Agent Analytics → Call Logs and filter for test calls. The app has no historical importer. Sarvam's interactions API requires organization, workspace and agent IDs plus a workspace API key. Keep debug calls separate from customer reporting and automation.

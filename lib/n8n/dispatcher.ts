@@ -1,6 +1,6 @@
 export async function dispatchN8nWorkflowEvent(
   eventType: 'call.completed' | 'lead.created' | 'follow_up.created',
-  payload: Record<string, unknown>
+  payload: Record<string, unknown>,
 ): Promise<{ dispatched: boolean; reason?: string }> {
   const webhookUrl = process.env.N8N_WEBHOOK_URL?.trim();
   if (!webhookUrl) {
@@ -12,12 +12,15 @@ export async function dispatchN8nWorkflowEvent(
       'Content-Type': 'application/json',
     };
     const secret = process.env.N8N_WEBHOOK_SECRET?.trim();
+    if (!secret || !webhookUrl.startsWith('https://'))
+      return { dispatched: false, reason: 'HTTPS and webhook secret required' };
     if (secret) {
       headers['X-Webhook-Secret'] = secret;
     }
 
     const res = await fetch(webhookUrl, {
       method: 'POST',
+      redirect: 'error',
       headers,
       body: JSON.stringify({
         event: eventType,
@@ -28,7 +31,10 @@ export async function dispatchN8nWorkflowEvent(
     });
 
     if (!res.ok) {
-      return { dispatched: false, reason: `n8n responded with HTTP ${res.status}` };
+      return {
+        dispatched: false,
+        reason: `n8n responded with HTTP ${res.status}`,
+      };
     }
     return { dispatched: true };
   } catch (error) {
