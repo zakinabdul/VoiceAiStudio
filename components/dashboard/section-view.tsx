@@ -20,6 +20,7 @@ import {
 import Profile from './profile';
 import Workspace from './workspace';
 import { useSearchParams } from 'next/navigation';
+import HistoryControls from '@/components/agents/history-controls';
 import AgentConnection from '@/components/agents/agent-connection';
 import type { SectionData } from '@/lib/dashboard/sections';
 
@@ -141,10 +142,23 @@ export default function SectionView({
             linkedCount={data.rows.length}
           />
         )}
+        {section === 'agents' &&
+          data.canManageAgents &&
+          data.rows.length > 0 && <HistoryControls agents={data.rows} />}
+        {section === 'calls' && (
+          <nav className="batch-links">
+            <Link href="/calls">All calls</Link>
+            <Link href="/calls?source=test">Test calls only</Link>
+          </nav>
+        )}
         {section === 'agents' && data.diagnostics && (
           <section className="panel diagnostics">
             <div>
-              <strong>Signed delivery</strong>
+              <strong>Live webhook delivery</strong>
+              <p>
+                Only signed webhook events confirm live delivery. Syncing tests
+                leaves this status unchanged.
+              </p>
               <p>{data.diagnostics}</p>
             </div>
             <button className="range-button" onClick={() => router.refresh()}>
@@ -183,7 +197,9 @@ export default function SectionView({
             {(data.hasMore || Number(data.batch) > 1) && (
               <nav className="batch-links" aria-label="Record sets">
                 {Number(data.batch) > 1 && (
-                  <Link href={`/${section}?batch=${Number(data.batch) - 1}`}>
+                  <Link
+                    href={`/${section}?${params.get('source') === 'test' ? 'source=test&' : ''}batch=${Number(data.batch) - 1}`}
+                  >
                     Previous 100
                   </Link>
                 )}
@@ -191,7 +207,9 @@ export default function SectionView({
                   Set {data.batch} · Search and export apply to this set
                 </span>
                 {data.hasMore && (
-                  <Link href={`/${section}?batch=${Number(data.batch) + 1}`}>
+                  <Link
+                    href={`/${section}?${params.get('source') === 'test' ? 'source=test&' : ''}batch=${Number(data.batch) + 1}`}
+                  >
                     Next 100
                   </Link>
                 )}

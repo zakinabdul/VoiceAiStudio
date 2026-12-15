@@ -35,9 +35,10 @@ const definitions: Record<
     description: 'Review customer calls handled by your receptionist.',
     table: 'calls',
     select:
-      'id, customer_phone, language, status, category, outcome, duration_seconds, start_time',
+      'id, provider, customer_phone, language, status, category, outcome, duration_seconds, start_time',
     columns: [
       'Customer phone',
+      'Source',
       'Date and time',
       'Duration',
       'Language',
@@ -266,6 +267,8 @@ function mapRow(section: string, row: Record<string, unknown>): SectionRecord {
     case 'calls':
       return {
         id: row.id as string,
+        Source:
+          row.provider === 'sarvam_test' ? 'Test Agent' : String(row.provider),
         'Customer phone': row.customer_phone as string,
         'Date and time': date(row.start_time),
         Duration: `${Math.floor(Number(row.duration_seconds) / 60)}m ${String(Number(row.duration_seconds) % 60).padStart(2, '0')}s`,
@@ -347,6 +350,7 @@ function mapRow(section: string, row: Record<string, unknown>): SectionRecord {
 export async function getSectionData(
   section: string,
   batch = 1,
+  testsOnly = false,
 ): Promise<SectionData | null> {
   const definition = definitions[section];
   if (!Object.hasOwn(definitions, section)) return null;
@@ -369,7 +373,7 @@ export async function getSectionData(
     canManageAgents,
   });
   const supabase = await createClient();
-  if (!supabase) return build(true, demoRows[section] ?? []);
+  if (!supabase) return build(true, testsOnly ? [] : (demoRows[section] ?? []));
   const {
     data: { user },
   } = await supabase.auth.getUser();
@@ -385,6 +389,9 @@ export async function getSectionData(
     .from(definition.table)
     .select(definition.select)
     .eq(section === 'settings' ? 'id' : 'business_id', membership.business_id);
+  if (section === 'calls' && testsOnly)
+    scopedQuery.eq('provider', 'sarvam_test');
+  if (section === 'analytics') scopedQuery.neq('provider', 'sarvam_test');
   const { data, error } = await (scopedQuery
     .order(definition.order, { ascending: false, nullsFirst: false })
     .order('id')

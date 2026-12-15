@@ -257,6 +257,7 @@ export async function getDashboardData(range?: string): Promise<DashboardData> {
         { count: 'exact' },
       )
       .eq('business_id', businessId)
+      .neq('provider', 'sarvam_test')
       .gte('start_time', since)
       .lte('start_time', now.toISOString())
       .order('start_time', { ascending: false })
@@ -265,6 +266,7 @@ export async function getDashboardData(range?: string): Promise<DashboardData> {
       .from('calls')
       .select('id', { count: 'exact', head: true })
       .eq('business_id', businessId)
+      .neq('provider', 'sarvam_test')
       .gte('start_time', since)
       .lte('start_time', now.toISOString())
       .in('status', ['completed', 'answered']),
@@ -272,6 +274,7 @@ export async function getDashboardData(range?: string): Promise<DashboardData> {
       .from('calls')
       .select('id', { count: 'exact', head: true })
       .eq('business_id', businessId)
+      .neq('provider', 'sarvam_test')
       .gte('start_time', since)
       .lte('start_time', now.toISOString())
       .in('status', ['missed', 'failed', 'no_answer', 'busy']),

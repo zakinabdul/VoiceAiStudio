@@ -18,7 +18,7 @@ export function generateStaticParams() {
 
 type Props = {
   params: Promise<{ section: string }>;
-  searchParams: Promise<{ batch?: string }>;
+  searchParams: Promise<{ batch?: string; source?: string }>;
 };
 export default function SectionPage(props: Props) {
   return (
@@ -41,7 +41,19 @@ async function SectionContent({ params, searchParams }: Props) {
     section !== 'settings'
       ? value
       : 1;
-  const data = await getSectionData(section, batch);
+  const testsOnly =
+    section === 'calls' && (await searchParams).source === 'test';
+  const data = await getSectionData(section, batch, testsOnly);
+  if (data && testsOnly) {
+    data.title = 'Test calls';
+    data.description = 'Calls imported from Sarvam Test Agent.';
+  }
   if (!data) notFound();
-  return <SectionView key={section + batch} section={section} data={data} />;
+  return (
+    <SectionView
+      key={section + batch + String(testsOnly)}
+      section={section}
+      data={data}
+    />
+  );
 }
