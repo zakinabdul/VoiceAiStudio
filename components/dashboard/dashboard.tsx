@@ -27,6 +27,7 @@ import {
   UsersRound,
   UserRoundPlus,
 } from 'lucide-react';
+import { Attention } from './inbox';
 import Workspace from './workspace';
 import type { DashboardData, DashboardCall } from '@/lib/dashboard/data';
 const metricConfig = [
@@ -188,6 +189,7 @@ export default function Dashboard({ data }: { data: DashboardData }) {
           </div>
         )}
 
+        {data.inbox && <Attention inbox={data.inbox} />}
         <section className="metrics-grid" aria-label="Business metrics">
           {metricConfig.map(({ key, label, icon: Icon, tone, note }) => (
             <article className="metric-card" key={key}>
@@ -427,7 +429,15 @@ export default function Dashboard({ data }: { data: DashboardData }) {
                   <p className="no-results">No open follow-ups.</p>
                 )}
                 {data.followUps.slice(0, 3).map((item) => (
-                  <div className="reminder-row" key={item.id}>
+                  <Link
+                    href={
+                      data.demoMode
+                        ? '/follow-ups'
+                        : '/follow-ups?record=' + item.id
+                    }
+                    className="reminder-row"
+                    key={item.id}
+                  >
                     <span className={`reminder-priority ${item.priority}`}>
                       <Clock3 size={15} />
                     </span>
@@ -436,7 +446,7 @@ export default function Dashboard({ data }: { data: DashboardData }) {
                       <span>{item.customer}</span>
                     </div>
                     <time>{formatTime(item.dueDate)}</time>
-                  </div>
+                  </Link>
                 ))}
               </div>
               <Link className="panel-footer-link" href="/follow-ups">
@@ -462,7 +472,11 @@ export default function Dashboard({ data }: { data: DashboardData }) {
                   <p className="no-results">No leads in this period.</p>
                 )}
                 {data.leads.slice(0, 3).map((lead) => (
-                  <div className="lead-row" key={lead.id}>
+                  <Link
+                    href={data.demoMode ? '/leads' : '/leads?record=' + lead.id}
+                    className="lead-row"
+                    key={lead.id}
+                  >
                     <span className="lead-avatar">
                       {lead.name
                         .split(' ')
@@ -475,7 +489,7 @@ export default function Dashboard({ data }: { data: DashboardData }) {
                       <span>{lead.category}</span>
                     </div>
                     <time>{relativeTime(lead.createdAt, data.now)}</time>
-                  </div>
+                  </Link>
                 ))}
               </div>
               <Link className="panel-footer-link" href="/leads">

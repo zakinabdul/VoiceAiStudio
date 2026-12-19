@@ -1,5 +1,7 @@
 'use server';
 
+import { categories, priorities, parseDue } from '@/lib/crm/work';
+import { z } from 'zod';
 import { normalizePhoneNumber } from '@/lib/utils/format';
 import { dispatchN8nWorkflowEvent } from '@/lib/n8n/dispatcher';
 import { redirect } from 'next/navigation';
@@ -185,84 +187,163 @@ export async function createWorkspaceRecord(
     revalidatePath('/', 'layout');
     return { success: 'Profile saved.' };
   }
+  const id = value('id');
+  if (id && !z.uuid().safeParse(id).success)
+    return { error: 'Invalid record.' };
   if (section === 'customers') {
-    const name = value('name');
-    const rawPhone = value('phone');
-    if (!/^\+?[0-9 ()-]+$/.test(rawPhone))
+    const phone = normalizePhoneNumber(value('phone'));
+    const email = value('email') || null;
+    if (
+      !/^\+?[0-9 ()-]+$/.test(value('phone')) ||
+      !/^\+[1-9]\d{6,14}$/.test(phone)
+    )
       return { error: 'Enter a valid phone number.' };
-    const phone = normalizePhoneNumber(rawPhone);
-    if (!/^\+[1-9]\d{6,14}$/.test(phone))
-      return { error: 'Enter a customer phone number.' };
-    const { error } = await supabase
-      .from('customers')
-      .insert({ business_id: businessId, name: name || null, phone });
-    if (error?.code === '23505')
-      return { error: 'A customer with this phone number already exists.' };
-    if (error)
+    if (email && !z.email().safeParse(email).success)
+      return { error: 'Enter a valid email.' };
+    const changes = {
+      name: value('name') || null,
+      phone,
+      email,
+      location: value('location') || null,
+      tags: [
+        ...new Set(
+          value('tags')
+            .split(',')
+            .map((tag) => tag.trim())
+            .filter(Boolean),
+        ),
+      ],
+    };
+    const table = supabase.from('customers');
+    const result = await (
+      id
+        ? table.update(changes).eq('business_id', businessId).eq('id', id)
+        : table.insert({ ...changes, business_id: businessId })
+    )
+      .select('id')
+      .single();
+    if (result.error)
       return {
         error:
-          'Could not save the customer. Check your workspace access and try again.',
+          result.error.code === '23505'
+            ? 'This phone number already exists.'
+            : 'Customer could not be saved.',
       };
-    return { success: 'Customer added.' };
+    revalidatePath('/', 'layout');
+    return { success: 'Customer saved.' };
   }
-
-  if (section === 'leads') {
-    const summary = value('summary');
-    if (!summary) return { error: 'Enter a short enquiry summary.' };
-    const { data: record, error } = await supabase
+  if (!['leads', 'follow-ups'].includes(section))
+    return { error: 'Unknown record type.' };
+  const lead = section === 'leads';
+  const table = lead ? 'leads' : 'follow_up_tasks';
+  const priority = value('priority') || 'medium';
+  const assigned_to = value('assigned_to') || null;
+  let customer_id = value('customer_id') || null;
+  let call_id = value('call_id') || null;
+  const lead_id = value('lead_id') || null;
+  const due = parseDue(value('due_date'));
+  if (!priorities.includes(priority)) return { error: 'Choose a priority.' };
+  if (assigned_to) {
+    const { data } = await supabase
+      .from('business_members')
+      .select('id')
+      .eq('business_id', businessId)
+      .eq('user_id', assigned_to)
+      .maybeSingle();
+    if (!data) return { error: 'Choose a current team member.' };
+  }
+  if (lead_id && !lead) {
+    const { data } = await supabase
       .from('leads')
-      .insert({
-        business_id: businessId,
-        category: 'general_enquiry',
-        summary,
-        source: 'manual',
-      })
-      .select('id')
-      .single();
-    if (error || !record)
-      return {
-        error:
-          'Could not save the lead. Check your workspace access and try again.',
-      };
-    const delivery = await dispatchN8nWorkflowEvent('lead.created', {
-      business_id: businessId,
-      lead_id: record.id,
-    });
-    if (process.env.N8N_WEBHOOK_URL && !delivery.dispatched)
-      console.warn('Automation delivery failed for lead', record.id);
-    return { success: 'Lead added.' };
+      .select('customer_id,call_id')
+      .eq('business_id', businessId)
+      .eq('id', lead_id)
+      .maybeSingle();
+    if (!data) return { error: 'Lead unavailable.' };
+    if (data.customer_id && customer_id && customer_id !== data.customer_id)
+      return { error: 'Choose the customer linked to this lead.' };
+    customer_id = data.customer_id || customer_id;
+    call_id = data.call_id || call_id;
   }
-
-  if (section === 'follow-ups') {
-    const title = value('title');
-    const dueDate = value('due_date') + '+05:30';
-    if (!title || !Number.isFinite(Date.parse(dueDate)))
-      return { error: 'Enter a task title and due date.' };
-    const { data: record, error } = await supabase
-      .from('follow_up_tasks')
-      .insert({
-        business_id: businessId,
-        title,
-        due_date: new Date(dueDate).toISOString(),
-        status: 'pending',
-      })
-      .select('id')
-      .single();
-    if (error || !record)
-      return {
-        error:
-          'Could not save the follow-up. Check your workspace access and try again.',
-      };
-    const delivery = await dispatchN8nWorkflowEvent('follow_up.created', {
-      business_id: businessId,
-      follow_up_task_id: record.id,
-    });
-    if (process.env.N8N_WEBHOOK_URL && !delivery.dispatched)
-      console.warn('Automation delivery failed for follow_up', record.id);
-    return { success: 'Follow-up added.' };
+  if (call_id) {
+    const { data } = await supabase
+      .from('calls')
+      .select('customer_id')
+      .eq('business_id', businessId)
+      .eq('id', call_id)
+      .neq('provider', 'sarvam_test')
+      .maybeSingle();
+    if (
+      !data ||
+      (data.customer_id && customer_id && data.customer_id !== customer_id)
+    )
+      return { error: 'Choose the customer linked to the live call.' };
+    customer_id = data.customer_id || customer_id;
   }
-
-  return { error: 'This record type cannot be created here.' };
+  if (customer_id) {
+    const { data } = await supabase
+      .from('customers')
+      .select('id')
+      .eq('business_id', businessId)
+      .eq('id', customer_id)
+      .maybeSingle();
+    if (!data) return { error: 'Customer unavailable.' };
+  }
+  const category = value('category') || 'general_enquiry';
+  if (lead && (!value('summary') || !categories.includes(category)))
+    return { error: 'Enter a summary and choose a category.' };
+  if (!lead && (!value('title') || !due))
+    return { error: 'Enter a title and valid due date in IST.' };
+  const common = { assigned_to, customer_id, call_id, priority };
+  const changes = lead
+    ? {
+        ...common,
+        category,
+        summary: value('summary'),
+        notes: value('notes') || null,
+      }
+    : {
+        ...common,
+        title: value('title'),
+        description: value('description') || null,
+        due_date: due,
+        lead_id,
+      };
+  const query = supabase.from(table);
+  const { data: record, error } = await (
+    id
+      ? query
+          .update(changes)
+          .eq('business_id', businessId)
+          .eq('id', id)
+          .eq('updated_at', value('version'))
+      : query.insert({ ...changes, business_id: businessId })
+  )
+    .select('id')
+    .single();
+  if (error || !record)
+    return {
+      error: id
+        ? 'Record changed or unavailable. Refresh before editing.'
+        : 'Could not save this record.',
+    };
+  if (!id) {
+    const delivery = await dispatchN8nWorkflowEvent(
+      lead ? 'lead.created' : 'follow_up.created',
+      {
+        business_id: businessId,
+        [lead ? 'lead_id' : 'follow_up_task_id']: record.id,
+      },
+    );
+    if (
+      process.env.N8N_ENABLED === 'true' &&
+      process.env.N8N_WEBHOOK_URL &&
+      !delivery.dispatched
+    )
+      console.warn('Workflow dispatch failed', record.id);
+  }
+  revalidatePath('/', 'layout');
+  return { success: lead ? 'Lead saved.' : 'Follow-up saved.' };
 }
 
 export async function connectSarvamAgent(formData: FormData) {
@@ -368,13 +449,16 @@ export async function updateRecordStatus(
       .from('leads')
       .update({ status })
       .eq('id', recordId)
-      .eq('business_id', membership.business_id);
+      .eq('business_id', membership.business_id)
+      .select('id')
+      .single();
+    if (!error) revalidatePath('/', 'layout');
     return error
       ? { error: 'Could not update this lead.' }
       : { success: 'Lead status updated.' };
   }
   if (section === 'follow-ups') {
-    const valid = ['pending', 'completed', 'overdue', 'cancelled'];
+    const valid = ['pending', 'completed', 'cancelled'];
     if (!valid.includes(status))
       return { error: 'Choose a valid follow-up status.' };
     const { data: membership } = await supabase
@@ -390,7 +474,10 @@ export async function updateRecordStatus(
       .from('follow_up_tasks')
       .update({ status, completed_at: completedAt })
       .eq('id', recordId)
-      .eq('business_id', membership.business_id);
+      .eq('business_id', membership.business_id)
+      .select('id')
+      .single();
+    if (!error) revalidatePath('/', 'layout');
     return error
       ? { error: 'Could not update this follow-up.' }
       : { success: 'Follow-up updated.' };

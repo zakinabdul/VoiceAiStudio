@@ -18,7 +18,15 @@ export function generateStaticParams() {
 
 type Props = {
   params: Promise<{ section: string }>;
-  searchParams: Promise<{ batch?: string; source?: string }>;
+  searchParams: Promise<{
+    batch?: string;
+    source?: string;
+    queue?: string;
+    record?: string;
+    customer?: string;
+    lead?: string;
+    create?: string;
+  }>;
 };
 export default function SectionPage(props: Props) {
   return (
@@ -33,7 +41,8 @@ export default function SectionPage(props: Props) {
 async function SectionContent({ params, searchParams }: Props) {
   await io();
   const { section } = await params;
-  const value = Number((await searchParams).batch);
+  const query = await searchParams;
+  const value = Number(query.batch);
   const batch =
     Number.isSafeInteger(value) &&
     value > 0 &&
@@ -43,7 +52,7 @@ async function SectionContent({ params, searchParams }: Props) {
       : 1;
   const testsOnly =
     section === 'calls' && (await searchParams).source === 'test';
-  const data = await getSectionData(section, batch, testsOnly);
+  const data = await getSectionData(section, batch, testsOnly, query);
   if (data && testsOnly) {
     data.title = 'Test calls';
     data.description = 'Calls imported from Sarvam Test Agent.';
@@ -51,7 +60,7 @@ async function SectionContent({ params, searchParams }: Props) {
   if (!data) notFound();
   return (
     <SectionView
-      key={section + batch + String(testsOnly)}
+      key={JSON.stringify([section, query])}
       section={section}
       data={data}
     />

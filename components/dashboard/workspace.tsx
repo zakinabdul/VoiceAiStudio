@@ -12,6 +12,8 @@ import {
   Settings2,
   ArrowUpRight,
 } from 'lucide-react';
+import { InboxMenu } from './inbox';
+import type { Inbox } from '@/lib/dashboard/inbox';
 import AccountMenu from '../auth/account-menu';
 import { Brand, Signal } from '../brand';
 
@@ -26,6 +28,7 @@ const links = [
   ['Settings', '/settings', Settings2],
 ] as const;
 type Identity = {
+  inbox?: Inbox;
   businessName: string;
   userName: string;
   userRole: string;
@@ -70,14 +73,18 @@ export default function Workspace({
             <strong>{data.businessName}</strong>
           </Link>
           <div className="topbar-actions">
-            <Link
-              href="/follow-ups"
-              className="help-button"
-              aria-label="Follow-ups"
-            >
-              <CalendarDays size={17} />
-              <span>Follow-ups</span>
-            </Link>
+            {data.inbox ? (
+              <InboxMenu inbox={data.inbox} />
+            ) : (
+              <Link
+                href="/follow-ups"
+                className="help-button"
+                aria-label="Follow-ups"
+              >
+                <CalendarDays size={17} />
+                <span>Follow-ups</span>
+              </Link>
+            )}
             <AccountMenu
               name={data.userName}
               role={data.userRole}

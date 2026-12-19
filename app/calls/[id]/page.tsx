@@ -67,6 +67,39 @@ async function CallDetails({ params }: { params: Promise<{ id: string }> }) {
             {call.status.replaceAll('_', ' ')}
           </span>
         </div>
+        {!call.test && (
+          <nav className="work-tabs">
+            {call.customerId && (
+              <Link href={'/customers/' + call.customerId}>
+                Customer profile
+              </Link>
+            )}
+            {!call.lead && (
+              <Link
+                href={
+                  '/leads?create=1&call=' +
+                  call.id +
+                  '&customer=' +
+                  (call.customerId || '')
+                }
+              >
+                Create lead
+              </Link>
+            )}
+            <Link
+              href={
+                '/follow-ups?create=1&call=' +
+                call.id +
+                '&customer=' +
+                (call.customerId || '') +
+                '&lead=' +
+                (call.lead?.id || '')
+              }
+            >
+              Schedule follow-up
+            </Link>
+          </nav>
+        )}
         <div className="detail-facts">
           <Fact
             icon={<CalendarDays size={16} />}
@@ -160,7 +193,7 @@ async function CallDetails({ params }: { params: Promise<{ id: string }> }) {
               <p>{call.lead.summary}</p>
             </div>
             <Link
-              href={`/leads?search=${encodeURIComponent(call.lead.summary)}`}
+              href={`/leads?record=${call.lead.id}`}
               aria-label="Open leads"
             >
               <ArrowUpRight size={16} />

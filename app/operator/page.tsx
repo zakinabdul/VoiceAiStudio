@@ -1,0 +1,145 @@
+import { Suspense } from 'react';
+import Link from 'next/link';
+import { io } from 'next/cache';
+import { notFound } from 'next/navigation';
+import { createClient } from '@/lib/supabase/server';
+import { createAdminClient } from '@/lib/supabase/admin';
+import { istInput, parseDue } from '@/lib/crm/work';
+import { Brand } from '@/components/brand';
+
+export default function Operator({
+  searchParams,
+}: {
+  searchParams: Promise<{ page?: string }>;
+}) {
+  return (
+    <Suspense
+      fallback={<div className="route-loading">Loading operations…</div>}
+    >
+      <Overview searchParams={searchParams} />
+    </Suspense>
+  );
+}
+
+async function Overview({
+  searchParams,
+}: {
+  searchParams: Promise<{ page?: string }>;
+}) {
+  await io();
+  const client = await createClient();
+  if (!client) notFound();
+  const {
+    data: { user },
+  } = await client.auth.getUser();
+  const allowed = process.env.CALLWELL_OPERATOR_USER_IDS?.split(',')
+    .map((id) => id.trim())
+    .filter(Boolean);
+  if (!user || !allowed?.includes(user.id)) notFound();
+  const admin = createAdminClient();
+  if (!admin) throw Error('Operator storage unavailable');
+  const page = Math.max(
+    1,
+    Math.min(100000, Math.floor(Number((await searchParams).page) || 1)),
+  );
+  const size = 10;
+  const { data, error, count } = await admin
+    .from('businesses')
+    .select('id,name,industry', { count: 'exact' })
+    .order('created_at', { ascending: false })
+    .order('id')
+    .range((page - 1) * size, page * size - 1);
+  if (error) throw Error('Could not read business list');
+  const month = istInput(new Date().toISOString()).slice(0, 7);
+  const since = parseDue(month + '-01T00:00')!;
+  const rows = await Promise.all(
+    data.map(async (business) => {
+      const scoped = (table: string) =>
+        admin
+          .from(table)
+          .select('id', { count: 'exact', head: true })
+          .eq('business_id', business.id);
+      const [team, agents, calls, events] = await Promise.all([
+        scoped('business_members'),
+        scoped('agents').eq('status', 'active'),
+        scoped('calls').neq('provider', 'sarvam_test').gte('start_time', since),
+        admin
+          .from('webhook_events')
+          .select('processed_at')
+          .eq('business_id', business.id)
+          .eq('signature_verified', true)
+          .eq('processing_status', 'processed')
+          .order('processed_at', { ascending: false })
+          .limit(1)
+          .maybeSingle(),
+      ]);
+      return (
+        <tr key={business.id}>
+          <td>
+            <strong>{business.name}</strong>
+          </td>
+          <td>{business.industry || '—'}</td>
+          <td>{team.count ?? '—'}</td>
+          <td>{agents.count ?? '—'}</td>
+          <td>{calls.count ?? '—'}</td>
+          <td>
+            {events.error
+              ? 'Unavailable'
+              : events.data?.processed_at
+                ? istInput(events.data.processed_at).replace('T', ' ')
+                : 'Unconfirmed'}
+          </td>
+        </tr>
+      );
+    }),
+  );
+  return (
+    <main className="detail-page">
+      <header className="detail-header">
+        <Brand />
+        <Link href="/">Back to workspace</Link>
+      </header>
+      <div className="dashboard-content">
+        <div className="page-heading">
+          <div>
+            <h1>Business operations</h1>
+            <p className="page-subtitle">
+              {count} workspaces · Call volume for {month} in IST · Test calls
+              excluded
+            </p>
+          </div>
+        </div>
+        <div className="panel">
+          <div className="table-scroll">
+            <table className="calls-table">
+              <thead>
+                <tr>
+                  {[
+                    'Business',
+                    'Industry',
+                    'Team',
+                    'Active mappings',
+                    'Monthly calls',
+                    'Last signed event (IST)',
+                  ].map((label) => (
+                    <th key={label}>{label}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>{rows}</tbody>
+            </table>
+          </div>
+          <nav className="batch-links">
+            {page > 1 && (
+              <Link href={'/operator?page=' + (page - 1)}>Previous</Link>
+            )}
+            <span>Page {page}</span>
+            {page * size < (count || 0) && (
+              <Link href={'/operator?page=' + (page + 1)}>Next</Link>
+            )}
+          </nav>
+        </div>
+      </div>
+    </main>
+  );
+}

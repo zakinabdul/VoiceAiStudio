@@ -34,7 +34,7 @@ const VALID_OUTCOMES: CallOutcome[] = [
 
 function pickString(
   sources: Array<Record<string, unknown> | null | undefined>,
-  keys: string[]
+  keys: string[],
 ): string | null {
   for (const source of sources) {
     if (!source) continue;
@@ -50,7 +50,7 @@ function pickString(
 
 function pickBoolean(
   sources: Array<Record<string, unknown> | null | undefined>,
-  keys: string[]
+  keys: string[],
 ): boolean | null {
   for (const source of sources) {
     if (!source) continue;
@@ -68,9 +68,13 @@ function pickBoolean(
 
 function detectLanguage(
   variables: Array<Record<string, unknown> | null | undefined>,
-  transcript: InteractionTurn[] | null | undefined
+  transcript: InteractionTurn[] | null | undefined,
 ): string {
-  const explicit = pickString(variables, ['language', 'preferred_language', 'detected_language']);
+  const explicit = pickString(variables, [
+    'language',
+    'preferred_language',
+    'detected_language',
+  ]);
   if (explicit) {
     const lower = explicit.toLowerCase();
     if (lower.includes('ml') || lower.includes('malayalam')) return 'Malayalam';
@@ -80,10 +84,14 @@ function detectLanguage(
 
   if (transcript && transcript.length > 0) {
     const hasMalayalam = transcript.some(
-      (turn) => turn.indic_text && MALAYALAM_UNICODE_REGEX.test(turn.indic_text)
+      (turn) =>
+        turn.indic_text && MALAYALAM_UNICODE_REGEX.test(turn.indic_text),
     );
     const hasEnglishUser = transcript.some(
-      (turn) => turn.role === 'user' && !turn.indic_text && turn.en_text.trim().length > 0
+      (turn) =>
+        turn.role === 'user' &&
+        !turn.indic_text &&
+        turn.en_text.trim().length > 0,
     );
     if (hasMalayalam && hasEnglishUser) return 'Malayalam & English';
     if (hasMalayalam) return 'Malayalam';
@@ -99,16 +107,28 @@ function normalizeCategory(raw: string | null): LeadCategory | null {
   if (VALID_CATEGORIES.includes(slug as LeadCategory)) {
     return slug as LeadCategory;
   }
-  if (slug.includes('appoint') || slug.includes('booking') || slug.includes('slot')) {
+  if (
+    slug.includes('appoint') ||
+    slug.includes('booking') ||
+    slug.includes('slot')
+  ) {
     return 'appointment_request';
   }
-  if (slug.includes('price') || slug.includes('cost') || slug.includes('quote')) {
+  if (
+    slug.includes('price') ||
+    slug.includes('cost') ||
+    slug.includes('quote')
+  ) {
     return 'pricing_enquiry';
   }
   if (slug.includes('install')) return 'installation_enquiry';
   if (slug.includes('product')) return 'product_enquiry';
   if (slug.includes('service')) return 'service_enquiry';
-  if (slug.includes('support') || slug.includes('complaint') || slug.includes('issue')) {
+  if (
+    slug.includes('support') ||
+    slug.includes('complaint') ||
+    slug.includes('issue')
+  ) {
     return 'support_request';
   }
   return 'general_enquiry';
@@ -118,7 +138,7 @@ function normalizeOutcome(
   raw: string | null,
   status: CallStatus,
   category: LeadCategory | null,
-  followUpFlag: boolean | null
+  followUpFlag: boolean | null,
 ): CallOutcome {
   if (raw) {
     const slug = raw.toLowerCase().replace(/[\s-]+/g, '_');
@@ -126,7 +146,12 @@ function normalizeOutcome(
       return slug as CallOutcome;
     }
   }
-  if (status === 'failed' || status === 'missed' || status === 'no_answer' || status === 'busy') {
+  if (
+    status === 'failed' ||
+    status === 'missed' ||
+    status === 'no_answer' ||
+    status === 'busy'
+  ) {
     return 'unresolved';
   }
   if (followUpFlag === true) return 'follow_up_required';
@@ -137,7 +162,7 @@ function normalizeOutcome(
 
 function extractRequirements(
   outputVars: Record<string, unknown> | null | undefined,
-  finalVars: Record<string, unknown> | null | undefined
+  finalVars: Record<string, unknown> | null | undefined,
 ): Record<string, unknown> | null {
   const merged = { ...(finalVars ?? {}), ...(outputVars ?? {}) };
   if (Object.keys(merged).length === 0) return null;
@@ -154,23 +179,27 @@ function mapOutboundStatus(payload: SarvamOutboundWebhookPayload): CallStatus {
 }
 
 export function isInboundSarvamPayload(
-  payload: SarvamInboundWebhookPayload | SarvamOutboundWebhookPayload
+  payload: SarvamInboundWebhookPayload | SarvamOutboundWebhookPayload,
 ): payload is SarvamInboundWebhookPayload {
   return 'deployment_id' in payload && !('campaign_id' in payload);
 }
 
-export function normalizeSarvamWebhookPayload(rawPayload: unknown): {
-  ok: true;
-  data: NormalizedCallEvent;
-} | {
-  ok: false;
-  error: string;
-} {
+export function normalizeSarvamWebhookPayload(rawPayload: unknown):
+  | {
+      ok: true;
+      data: NormalizedCallEvent;
+    }
+  | {
+      ok: false;
+      error: string;
+    } {
   const parsed = sarvamWebhookPayloadSchema.safeParse(rawPayload);
   if (!parsed.success) {
     return {
       ok: false,
-      error: parsed.error.issues.map((i) => `${i.path.join('.') || 'root'}: ${i.message}`).join('; '),
+      error: parsed.error.issues
+        .map((i) => `${i.path.join('.') || 'root'}: ${i.message}`)
+        .join('; '),
     };
   }
 
@@ -189,9 +218,21 @@ export function normalizeSarvamWebhookPayload(rawPayload: unknown): {
     'name',
     'full_name',
   ]);
-  const summary = pickString(varSources, ['summary', 'call_summary', 'enquiry_summary']);
-  const intent = pickString(varSources, ['intent', 'customer_intent', 'purpose']);
-  const rawCategory = pickString(varSources, ['category', 'enquiry_category', 'call_category']);
+  const summary = pickString(varSources, [
+    'summary',
+    'call_summary',
+    'enquiry_summary',
+  ]);
+  const intent = pickString(varSources, [
+    'intent',
+    'customer_intent',
+    'purpose',
+  ]);
+  const rawCategory = pickString(varSources, [
+    'category',
+    'enquiry_category',
+    'call_category',
+  ]);
   const rawOutcome = pickString(varSources, ['outcome', 'call_outcome']);
   const explicitFollowUp = pickBoolean(varSources, [
     'follow_up_required',
@@ -199,17 +240,34 @@ export function normalizeSarvamWebhookPayload(rawPayload: unknown): {
     'callback_requested',
   ]);
 
+  const hasRequest =
+    !!pickString(varSources.slice(0, 2), ['follow_up_at', 'callback_at']) ||
+    ['human_assistance_required', 'appointment_requested'].some(
+      (key) => pickBoolean(varSources.slice(0, 2), [key]) === true,
+    );
   const transcript = payload.interaction_transcript ?? null;
   const language = detectLanguage(varSources, transcript);
-  const category = normalizeCategory(rawCategory ?? intent);
+  const category =
+    pickBoolean(varSources.slice(0, 2), ['appointment_requested']) === true
+      ? 'appointment_request'
+      : normalizeCategory(rawCategory ?? intent);
 
   if (isInboundSarvamPayload(payload)) {
     const duration = Math.max(0, Math.round(payload.duration ?? 0));
-    const status: CallStatus = duration > 0 || (transcript && transcript.length > 0) ? 'completed' : 'missed';
-    const outcome = normalizeOutcome(rawOutcome, status, category, explicitFollowUp);
+    const status: CallStatus =
+      duration > 0 || (transcript && transcript.length > 0)
+        ? 'completed'
+        : 'missed';
+    const outcome = normalizeOutcome(
+      rawOutcome,
+      status,
+      category,
+      explicitFollowUp,
+    );
     const followUpRequired =
       explicitFollowUp ??
-      (outcome === 'follow_up_required' ||
+      (hasRequest ||
+        outcome === 'follow_up_required' ||
         outcome === 'appointment_requested' ||
         status === 'missed');
 
@@ -241,7 +299,7 @@ export function normalizeSarvamWebhookPayload(rawPayload: unknown): {
         follow_up_required: followUpRequired,
         extracted_requirements: extractRequirements(
           payload.output_agent_variables,
-          payload.final_agent_variables
+          payload.final_agent_variables,
         ),
         transcript,
         recording_url: payload.recording_url ?? null,
@@ -253,10 +311,17 @@ export function normalizeSarvamWebhookPayload(rawPayload: unknown): {
   // Outbound campaign attempt payload
   const status = mapOutboundStatus(payload);
   const duration = Math.max(0, Math.round(payload.duration ?? 0));
-  const outcome = normalizeOutcome(rawOutcome, status, category, explicitFollowUp);
+  const outcome = normalizeOutcome(
+    rawOutcome,
+    status,
+    category,
+    explicitFollowUp,
+  );
   const followUpRequired =
     explicitFollowUp ??
-    (outcome === 'follow_up_required' ||
+    (hasRequest ||
+      outcome === 'follow_up_required' ||
+      outcome === 'appointment_requested' ||
       status === 'no_answer' ||
       status === 'failed' ||
       status === 'busy');
@@ -289,7 +354,7 @@ export function normalizeSarvamWebhookPayload(rawPayload: unknown): {
       follow_up_required: followUpRequired,
       extracted_requirements: extractRequirements(
         payload.output_agent_variables,
-        payload.final_agent_variables
+        payload.final_agent_variables,
       ),
       transcript,
       recording_url: payload.recording_url ?? null,

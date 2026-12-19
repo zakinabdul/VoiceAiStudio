@@ -2,6 +2,8 @@ export async function dispatchN8nWorkflowEvent(
   eventType: 'call.completed' | 'lead.created' | 'follow_up.created',
   payload: Record<string, unknown>,
 ): Promise<{ dispatched: boolean; reason?: string }> {
+  if (process.env.N8N_ENABLED !== 'true')
+    return { dispatched: false, reason: 'Website only' };
   const webhookUrl = process.env.N8N_WEBHOOK_URL?.trim();
   if (!webhookUrl) {
     return { dispatched: false, reason: 'N8N_WEBHOOK_URL not configured' };

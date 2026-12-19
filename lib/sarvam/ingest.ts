@@ -1,3 +1,4 @@
+import { planCall } from './decisions';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { dispatchN8nWorkflowEvent } from '@/lib/n8n/dispatcher';
 import type { NormalizedCallEvent } from '@/types/database';
@@ -288,16 +289,8 @@ export async function ingestSarvamWebhook(params: {
 
     // 6. Auto-create Lead when meaningful enquiry details exist
     let leadId: string | null = null;
-    const shouldCreateLead = Boolean(
-      normalized.category ||
-      normalized.intent ||
-      (normalized.summary &&
-        normalized.status !== 'no_answer' &&
-        normalized.status !== 'busy' &&
-        normalized.status !== 'failed'),
-    );
-
-    if (shouldCreateLead) {
+    const plan = planCall(normalized, Date.now());
+    if (plan.createLead) {
       const leadSummary =
         normalized.summary ??
         normalized.intent ??
@@ -313,14 +306,8 @@ export async function ingestSarvamWebhook(params: {
           summary: leadSummary,
           source: 'ai_voice_call',
           status: normalized.follow_up_required ? 'follow_up_required' : 'new',
-          priority:
-            normalized.category === 'appointment_request' ||
-            normalized.follow_up_required
-              ? 'high'
-              : 'medium',
-          next_follow_up_at: normalized.follow_up_required
-            ? new Date(Date.now() + 4 * 60 * 60 * 1000).toISOString()
-            : null,
+          priority: plan.priority,
+          next_follow_up_at: normalized.follow_up_required ? plan.due : null,
         })
         .select('id')
         .single();
@@ -333,14 +320,6 @@ export async function ingestSarvamWebhook(params: {
     // 7. Auto-create Follow-up Task when follow_up_required is true
     let followUpTaskId: string | null = null;
     if (normalized.follow_up_required) {
-      const hoursAhead =
-        normalized.category === 'appointment_request' ||
-        normalized.status === 'missed'
-          ? 4
-          : 24;
-      const dueDate = new Date(
-        Date.now() + hoursAhead * 60 * 60 * 1000,
-      ).toISOString();
       const callerLabel = normalized.customer_name || normalized.customer_phone;
       const taskTitle =
         normalized.status === 'no_answer' || normalized.status === 'missed'
@@ -357,13 +336,9 @@ export async function ingestSarvamWebhook(params: {
           lead_id: leadId,
           call_id: callId,
           title: taskTitle,
-          description:
-            normalized.summary ??
-            normalized.intent ??
-            'Created automatically from Sarvam call event.',
-          due_date: dueDate,
-          priority:
-            normalized.category === 'appointment_request' ? 'high' : 'medium',
+          description: plan.description,
+          due_date: plan.due,
+          priority: plan.priority,
           status: 'pending',
           notification_channel: 'dashboard',
         })
@@ -404,6 +379,7 @@ export async function ingestSarvamWebhook(params: {
         : []),
     ]);
     if (
+      process.env.N8N_ENABLED === 'true' &&
       process.env.N8N_WEBHOOK_URL &&
       deliveries.some((item) => !item.dispatched)
     )

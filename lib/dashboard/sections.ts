@@ -1,10 +1,33 @@
 import 'server-only';
+import { dailyBrief, type Brief } from './brief';
+import { getInbox, type Inbox } from './inbox';
+import {
+  displayName,
+  openTasks,
+  openLeads,
+  workWindow,
+  istInput,
+  type Member,
+  type Choice,
+} from '@/lib/crm/work';
+import { z } from 'zod';
 import { isSupabaseAdminConfigured } from '../supabase/config';
 
 import { createClient } from '@/lib/supabase/server';
 
 export type SectionRecord = Record<string, string | number | null>;
 export type SectionData = {
+  brief?: Brief;
+  inbox?: Inbox;
+  members?: Member[];
+  contacts?: Choice[];
+  invitations?: { id: string; email: string; role: string }[];
+  contextLead?: {
+    id: string;
+    customer_id: string | null;
+    summary: string;
+    assigned_to: string | null;
+  };
   diagnostics?: string;
   batch?: number;
   hasMore?: boolean;
@@ -53,7 +76,8 @@ const definitions: Record<
     description:
       'A shared record of every customer who contacts your business.',
     table: 'customers',
-    select: 'id, name, phone, email, status, total_calls, last_interaction_at',
+    select:
+      'id, name, phone, email, location, tags, status, total_calls, last_interaction_at',
     columns: [
       'Customer',
       'Phone',
@@ -69,9 +93,11 @@ const definitions: Record<
     description: 'Track customer enquiries from first call through resolution.',
     table: 'leads',
     select:
-      'id, category, summary, status, priority, created_at, next_follow_up_at',
+      'id, customer_id, call_id, assigned_to, notes, updated_at, category, summary, status, priority, created_at, follow_up_tasks(due_date,status,business_id)',
     columns: [
       'Enquiry',
+      'Customer',
+      'Assigned to',
       'Summary',
       'Status',
       'Priority',
@@ -84,8 +110,17 @@ const definitions: Record<
     title: 'Follow-ups',
     description: 'Keep customer promises and callbacks from slipping through.',
     table: 'follow_up_tasks',
-    select: 'id, title, description, due_date, priority, status',
-    columns: ['Task', 'Description', 'Due date', 'Priority', 'Status'],
+    select:
+      'id, customer_id, lead_id, call_id, assigned_to, updated_at, title, description, due_date, priority, status',
+    columns: [
+      'Task',
+      'Customer',
+      'Due date',
+      'Assigned to',
+      'Priority',
+      'Status',
+      'Description',
+    ],
     order: 'due_date',
   },
   agents: {
@@ -280,6 +315,10 @@ function mapRow(section: string, row: Record<string, unknown>): SectionRecord {
     case 'customers':
       return {
         id: row.id as string,
+        name: row.name as string | null,
+        email: row.email as string | null,
+        location: row.location as string | null,
+        tags: Array.isArray(row.tags) ? row.tags.join(', ') : '',
         Customer: (row.name as string) || 'Unknown customer',
         Phone: row.phone as string,
         Email: (row.email as string) || '—',
@@ -290,26 +329,39 @@ function mapRow(section: string, row: Record<string, unknown>): SectionRecord {
     case 'leads':
       return {
         id: row.id as string,
+        notes: row.notes as string | null,
         Enquiry: row.category as string,
         Summary: row.summary as string,
         Status: row.status as string,
         Priority: row.priority as string,
         Created: date(row.created_at),
-        'Next follow-up': date(row.next_follow_up_at),
+        'Next follow-up': date(
+          Array.isArray(row.follow_up_tasks)
+            ? row.follow_up_tasks
+                .filter((task) => openTasks.includes(task.status))
+                .map((task) => task.due_date)
+                .sort()[0]
+            : null,
+        ),
       };
     case 'follow-ups':
       return {
         id: row.id as string,
+        lead_id: row.lead_id as string | null,
+        description: row.description as string | null,
+        due: istInput(String(row.due_date)),
         Task: row.title as string,
         Description: (row.description as string) || '—',
         'Due date': date(row.due_date),
         Priority: row.priority as string,
         Status:
-          row.status === 'pending' &&
+          openTasks.includes(String(row.status)) &&
           typeof row.due_date === 'string' &&
           new Date(row.due_date) < new Date()
             ? 'overdue'
-            : (row.status as string),
+            : row.status === 'overdue'
+              ? 'pending'
+              : (row.status as string),
       };
     case 'analytics':
       return {
@@ -351,6 +403,12 @@ export async function getSectionData(
   section: string,
   batch = 1,
   testsOnly = false,
+  query: {
+    queue?: string;
+    record?: string;
+    customer?: string;
+    lead?: string;
+  } = {},
 ): Promise<SectionData | null> {
   const definition = definitions[section];
   if (!Object.hasOwn(definitions, section)) return null;
@@ -389,11 +447,44 @@ export async function getSectionData(
     .from(definition.table)
     .select(definition.select)
     .eq(section === 'settings' ? 'id' : 'business_id', membership.business_id);
+  if (section === 'leads')
+    scopedQuery.eq('follow_up_tasks.business_id', membership.business_id);
   if (section === 'calls' && testsOnly)
     scopedQuery.eq('provider', 'sarvam_test');
   if (section === 'analytics') scopedQuery.neq('provider', 'sarvam_test');
+  const work = section === 'leads' || section === 'follow-ups';
+  const task = section === 'follow-ups';
+  const queue = query.queue;
+  const times = workWindow(Date.now());
+  if (query.record && ['customers', 'leads', 'follow-ups'].includes(section)) {
+    if (!z.uuid().safeParse(query.record).success) return null;
+    scopedQuery.eq('id', query.record);
+  } else if (work) {
+    if (
+      ['mine', 'open', 'unassigned', 'today', 'upcoming', 'overdue'].includes(
+        queue || '',
+      )
+    )
+      scopedQuery.in('status', task ? openTasks : openLeads);
+    if (task && queue === 'priority')
+      scopedQuery.in('status', openTasks).in('priority', ['urgent', 'high']);
+    if (!task && queue === 'appointments')
+      scopedQuery.in('status', openLeads).eq('category', 'appointment_request');
+    if (queue === 'mine') scopedQuery.eq('assigned_to', user.id);
+    if (queue === 'unassigned') scopedQuery.is('assigned_to', null);
+    if (task && queue === 'today')
+      scopedQuery.gte('due_date', times.start).lt('due_date', times.end);
+    if (task && queue === 'overdue') scopedQuery.lt('due_date', times.now);
+    if (task && queue === 'upcoming')
+      scopedQuery.gte('due_date', times.now).lte('due_date', times.soon);
+    if (queue === 'completed')
+      scopedQuery.eq('status', task ? 'completed' : 'converted');
+  }
   const { data, error } = await (scopedQuery
-    .order(definition.order, { ascending: false, nullsFirst: false })
+    .order(definition.order, {
+      ascending: task && !!queue && queue !== 'completed',
+      nullsFirst: false,
+    })
     .order('id')
     .range((batch - 1) * 100, batch * 100) as unknown as Promise<{
     data: Record<string, unknown>[] | null;
@@ -427,6 +518,89 @@ export async function getSectionData(
     userRole,
     canManageAgents,
   );
+  if (work || section === 'settings') {
+    const team = await supabase
+      .from('business_members')
+      .select('user_id,role,profiles(full_name,email)')
+      .eq('business_id', membership.business_id);
+    if (team.error) throw new Error('Team unavailable');
+    result.members = team.data.map((entry) => ({
+      id: entry.user_id,
+      name:
+        displayName(entry.profiles) +
+        (entry.user_id === user.id ? ' (you)' : ''),
+      role: entry.role,
+    }));
+  }
+  if (section === 'settings' && membership.role === 'owner') {
+    const pending = await supabase
+      .from('business_invitations')
+      .select('id,email,role')
+      .eq('business_id', membership.business_id)
+      .eq('status', 'pending');
+    if (pending.error) throw new Error('Invitations unavailable');
+    result.invitations = pending.data;
+  }
+  if (work) {
+    if (task && query.lead && z.uuid().safeParse(query.lead).success) {
+      const { data: lead } = await supabase
+        .from('leads')
+        .select('id,customer_id,summary,assigned_to')
+        .eq('business_id', membership.business_id)
+        .eq('id', query.lead)
+        .maybeSingle();
+      if (!lead) return null;
+      result.contextLead = lead;
+    }
+    const contacts = await supabase
+      .from('customers')
+      .select('id,name,phone')
+      .eq('business_id', membership.business_id)
+      .order('last_interaction_at', { ascending: false })
+      .limit(200);
+    if (contacts.error) throw new Error('Customer list unavailable');
+    const pinned = [
+      query.customer,
+      result.contextLead?.customer_id,
+      ...(data ?? []).map((row) => row.customer_id),
+    ].filter(
+      (id): id is string =>
+        typeof id === 'string' &&
+        z.uuid().safeParse(id).success &&
+        !contacts.data.some((c) => c.id === id),
+    );
+    if (pinned.length) {
+      const others = await supabase
+        .from('customers')
+        .select('id,name,phone')
+        .eq('business_id', membership.business_id)
+        .in('id', [...new Set(pinned)]);
+      if (others.error) throw new Error('Customer details unavailable');
+      contacts.data.push(...others.data);
+    }
+    result.contacts = contacts.data.map((c) => ({
+      id: c.id,
+      label: [c.name, c.phone].filter(Boolean).join(' · '),
+    }));
+    result.rows.forEach((row, index) => {
+      const source = data![index];
+      Object.assign(row, {
+        assigned_to: source.assigned_to,
+        customer_id: source.customer_id,
+        call_id: source.call_id,
+        version: source.updated_at,
+        Customer:
+          result.contacts?.find((c) => c.id === source.customer_id)?.label ??
+          'Unlinked',
+        'Assigned to':
+          result.members?.find((m) => m.id === source.assigned_to)?.name ??
+          'Unassigned',
+      });
+    });
+  }
+  if (section === 'analytics')
+    result.brief = await dailyBrief(supabase, membership.business_id);
+  result.inbox = await getInbox(supabase, membership.business_id, user.id);
   result.batch = batch;
   result.hasMore = (data?.length ?? 0) > 100;
   if (section === 'agents' && canManageAgents) {

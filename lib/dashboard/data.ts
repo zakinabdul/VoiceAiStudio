@@ -1,4 +1,5 @@
 import 'server-only';
+import { getInbox, type Inbox } from './inbox';
 
 import { createClient } from '@/lib/supabase/server';
 
@@ -32,6 +33,7 @@ export type DashboardFollowUp = {
 };
 
 export type DashboardData = {
+  inbox?: Inbox;
   now: string;
   businessName: string;
   demoMode: boolean;
@@ -249,6 +251,7 @@ export async function getDashboardData(range?: string): Promise<DashboardData> {
     leadsResult,
     followUpsResult,
     agentResult,
+    inbox,
   ] = await Promise.all([
     supabase
       .from('calls')
@@ -307,6 +310,7 @@ export async function getDashboardData(range?: string): Promise<DashboardData> {
       .order('updated_at', { ascending: false })
       .limit(1)
       .maybeSingle(),
+    getInbox(supabase, businessId, user.id),
   ]);
   if (
     callsResult.error ||
@@ -397,6 +401,7 @@ export async function getDashboardData(range?: string): Promise<DashboardData> {
     now: now.toISOString(),
     businessName: relationName(membership.businesses, 'Your business'),
     demoMode: false,
+    inbox,
     agentStatus: agentResult.data?.status ?? 'not configured',
     period,
     userName:

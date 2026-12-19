@@ -22,7 +22,10 @@ import Workspace from './workspace';
 import { useSearchParams } from 'next/navigation';
 import HistoryControls from '@/components/agents/history-controls';
 import AgentConnection from '@/components/agents/agent-connection';
-import type { SectionData } from '@/lib/dashboard/sections';
+import { RecordFields } from './record-fields';
+import { DailyBrief } from './brief';
+import { Team } from './team';
+import type { SectionData, SectionRecord } from '@/lib/dashboard/sections';
 
 export default function SectionView({
   section,
@@ -33,11 +36,31 @@ export default function SectionView({
 }) {
   const params = useSearchParams();
   const router = useRouter();
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useState(params.get('search') || '');
+  const editable = ['customers', 'leads', 'follow-ups'].includes(section);
+  const queue = params.get('queue') || 'all';
+  const task = section === 'follow-ups';
+  const [editing, setEditing] = useState<SectionRecord | undefined>(
+    params.has('record') ? data.rows[0] : undefined,
+  );
+  function edit(row: SectionRecord) {
+    setFormMessage('');
+    setEditing(row);
+    setShowCreate(true);
+  }
+  function batchUrl(batch: number) {
+    const next = new URLSearchParams(params);
+    next.set('batch', String(batch));
+    next.delete('create');
+    return '/' + section + '?' + next;
+  }
+
   const [filter, setFilter] = useState('All records');
   const [showFilter, setShowFilter] = useState(false);
   const [showCreate, setShowCreate] = useState(
-    section === 'follow-ups' && params.get('create') === '1',
+    editable &&
+      (params.get('create') === '1' ||
+        (params.has('record') && !!data.rows[0])),
   );
   const [formMessage, setFormMessage] = useState('');
   const [saving, setSaving] = useState(false);
@@ -54,17 +77,19 @@ export default function SectionView({
     () =>
       data.rows.filter(
         (row) =>
-          Object.values(row).some((value) =>
-            String(value ?? '')
-              .toLowerCase()
-              .includes(search.toLowerCase()),
-          ) &&
+          data.columns
+            .map((column) => row[column])
+            .some((value) =>
+              String(value ?? '')
+                .toLowerCase()
+                .includes(search.toLowerCase()),
+            ) &&
           (filter === 'All records' ||
             String(row.Status ?? '')
               .toLowerCase()
               .replaceAll('_', ' ') === filter.toLowerCase()),
       ),
-    [data.rows, filter, search],
+    [data.columns, data.rows, filter, search],
   );
   const pageSize = 10;
   const pageCount = Math.max(1, Math.ceil(rows.length / pageSize));
@@ -108,6 +133,7 @@ export default function SectionView({
               <button
                 className="primary-button"
                 onClick={() => {
+                  setEditing(undefined);
                   setFormMessage('');
                   setShowCreate(true);
                 }}
@@ -167,6 +193,7 @@ export default function SectionView({
             </button>
           </section>
         )}
+        {data.brief && <DailyBrief brief={data.brief} />}
         {section === 'analytics' && (
           <div className="panel breakdown">
             <h2>Call status · {rows.length} matching calls</h2>
@@ -187,6 +214,36 @@ export default function SectionView({
             })}
           </div>
         )}
+        {(task || section === 'leads') && (
+          <nav className="work-tabs" aria-label="Work queue">
+            {Object.entries({
+              all: 'All',
+              mine: 'My open work',
+              unassigned: 'Unassigned',
+              open: 'Open',
+              ...(task
+                ? {
+                    overdue: 'Overdue',
+                    today: 'Due today',
+                    upcoming: 'Next 15 minutes',
+                    priority: 'High priority',
+                  }
+                : { appointments: 'Appointment requests' }),
+              completed: task ? 'Completed' : 'Converted',
+            }).map(([key, label]) => (
+              <Link
+                aria-current={
+                  queue === key && !params.has('record') ? 'page' : undefined
+                }
+                href={'/' + section + (key === 'all' ? '' : '?queue=' + key)}
+                key={key}
+              >
+                {label}
+              </Link>
+            ))}
+          </nav>
+        )}
+        {section === 'settings' && !data.demoMode && <Team data={data} />}
         {section === 'settings' && data.rows[0] ? (
           <Profile
             row={data.rows[0]}
@@ -197,9 +254,7 @@ export default function SectionView({
             {(data.hasMore || Number(data.batch) > 1) && (
               <nav className="batch-links" aria-label="Record sets">
                 {Number(data.batch) > 1 && (
-                  <Link
-                    href={`/${section}?${params.get('source') === 'test' ? 'source=test&' : ''}batch=${Number(data.batch) - 1}`}
-                  >
+                  <Link href={batchUrl(Number(data.batch) - 1)}>
                     Previous 100
                   </Link>
                 )}
@@ -207,11 +262,7 @@ export default function SectionView({
                   Set {data.batch} · Search and export apply to this set
                 </span>
                 {data.hasMore && (
-                  <Link
-                    href={`/${section}?${params.get('source') === 'test' ? 'source=test&' : ''}batch=${Number(data.batch) + 1}`}
-                  >
-                    Next 100
-                  </Link>
+                  <Link href={batchUrl(Number(data.batch) + 1)}>Next 100</Link>
                 )}
               </nav>
             )}
@@ -326,6 +377,15 @@ export default function SectionView({
                             </span>
                           </div>
                           <strong>{String(row.Summary)}</strong>
+                          <p>{row['Assigned to']}</p>
+                          {row.id && (
+                            <button
+                              className="record-link"
+                              onClick={() => edit(row)}
+                            >
+                              Open lead
+                            </button>
+                          )}
                           <div className="lead-board-card-foot">
                             <CellValue
                               value={row.Priority}
@@ -351,9 +411,12 @@ export default function SectionView({
               </div>
             ) : (
               <div className="table-scroll">
-                <table className="calls-table section-table">
+                <table
+                  className={`calls-table section-table ${task || section === 'leads' ? 'queue-table' : ''}`}
+                >
                   <thead>
                     <tr>
+                      {editable && <th>Details</th>}
                       {data.columns.map((column) => (
                         <th key={column}>{column}</th>
                       ))}
@@ -363,16 +426,40 @@ export default function SectionView({
                     {rows.length ? (
                       visibleRows.map((row, index) => (
                         <tr key={String(row.id ?? index)}>
+                          {editable && (
+                            <td>
+                              <button
+                                className="filter-button"
+                                disabled={data.demoMode}
+                                onClick={() => edit(row)}
+                              >
+                                {task
+                                  ? 'Edit task'
+                                  : section === 'customers'
+                                    ? 'Edit'
+                                    : 'Open lead'}
+                              </button>
+                            </td>
+                          )}
                           {data.columns.map((column) => (
-                            <td key={column}>
-                              <CellValue
-                                value={row[column]}
-                                column={column}
-                                section={section}
-                                recordId={String(row.id ?? '')}
-                                editable={!data.demoMode}
-                                onUpdated={() => router.refresh()}
-                              />
+                            <td data-field={column} key={column}>
+                              {column === 'Customer' && row.customer_id ? (
+                                <Link
+                                  href={'/customers/' + row.customer_id}
+                                  className="record-link"
+                                >
+                                  {row.Customer}
+                                </Link>
+                              ) : (
+                                <CellValue
+                                  value={row[column]}
+                                  column={column}
+                                  section={section}
+                                  recordId={String(row.id ?? '')}
+                                  editable={!data.demoMode}
+                                  onUpdated={() => router.refresh()}
+                                />
+                              )}
                             </td>
                           ))}
                         </tr>
@@ -380,7 +467,7 @@ export default function SectionView({
                     ) : (
                       <tr>
                         <td
-                          colSpan={data.columns.length}
+                          colSpan={data.columns.length + Number(editable)}
                           className="no-results"
                         >
                           {search || filter !== 'All records'
@@ -445,22 +532,28 @@ export default function SectionView({
               event.preventDefault();
               setSaving(true);
               setFormMessage('');
-              const result = await createWorkspaceRecord(
-                section,
-                new FormData(event.currentTarget),
-              );
-              setSaving(false);
-              setFormMessage(result.error ?? result.success ?? '');
-              if (result.success) {
-                router.refresh();
-                setTimeout(() => setShowCreate(false), 600);
+              try {
+                const result = await createWorkspaceRecord(
+                  section,
+                  new FormData(event.currentTarget),
+                );
+                if (result.error) setFormMessage(result.error);
+                else {
+                  setShowCreate(false);
+                  if (params.has('create')) router.replace('/' + section);
+                  else router.refresh();
+                }
+              } catch {
+                setFormMessage('Could not save this record. Try again.');
+              } finally {
+                setSaving(false);
               }
             }}
           >
             <div className="modal-heading">
               <div>
                 <h2 id="create-title">
-                  Add a{' '}
+                  {editing ? 'Edit' : 'Add'}{' '}
                   {section === 'follow-ups'
                     ? 'follow-up'
                     : section === 'customers'
@@ -470,7 +563,7 @@ export default function SectionView({
                 <p>
                   {data.demoMode
                     ? 'Preview only. Sign in to save records.'
-                    : 'New records are saved to your business workspace.'}
+                    : 'Changes are shared with your team.'}
                 </p>
               </div>
               <button
@@ -482,49 +575,13 @@ export default function SectionView({
                 <X size={17} />
               </button>
             </div>
-            {section === 'customers' && (
-              <>
-                <label>
-                  Customer name
-                  <input name="name" placeholder="Full name (optional)" />
-                </label>
-                <label>
-                  Phone number
-                  <input
-                    name="phone"
-                    type="tel"
-                    placeholder="+91 98765 43210"
-                    required
-                  />
-                </label>
-              </>
-            )}
-            {section === 'leads' && (
-              <label>
-                Enquiry summary
-                <input
-                  name="summary"
-                  placeholder="What does the customer need?"
-                  required
-                />
-              </label>
-            )}
-            {section === 'follow-ups' && (
-              <>
-                <label>
-                  Task title
-                  <input
-                    name="title"
-                    placeholder="What needs to happen?"
-                    required
-                  />
-                </label>
-                <label>
-                  Due date (IST)
-                  <input name="due_date" type="datetime-local" required />
-                </label>
-              </>
-            )}
+            <RecordFields
+              section={section}
+              row={editing}
+              data={data}
+              customer={params.get('customer')}
+              call={params.get('call')}
+            />
             {formMessage && (
               <p
                 className={`form-message ${formMessage.endsWith('.') && !formMessage.includes('added') ? 'error' : 'success'}`}
@@ -625,7 +682,6 @@ function StatusControl({
   editable: boolean;
   onUpdated: () => void;
 }) {
-  const router = useRouter();
   const [pending, startTransition] = useTransition();
   const options =
     section === 'leads'
@@ -638,7 +694,12 @@ function StatusControl({
           'not_interested',
           'closed',
         ]
-      : ['pending', 'completed', 'overdue', 'cancelled'];
+      : [
+          'pending',
+          'completed',
+          ...(value === 'overdue' ? ['overdue'] : []),
+          'cancelled',
+        ];
   const normalized = value.toLowerCase().replaceAll(' ', '_');
   return (
     <select
@@ -653,7 +714,6 @@ function StatusControl({
           if (result.error) window.alert(result.error);
           else {
             onUpdated();
-            router.refresh();
           }
         });
       }}
