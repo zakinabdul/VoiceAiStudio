@@ -14,7 +14,7 @@ export async function dispatchN8nWorkflowEvent(
       'Content-Type': 'application/json',
     };
     const secret = process.env.N8N_WEBHOOK_SECRET?.trim();
-    if (!secret || !webhookUrl.startsWith('https://'))
+    if (!secret || !allowedWebhook(webhookUrl))
       return { dispatched: false, reason: 'HTTPS and webhook secret required' };
     if (secret) {
       headers['X-Webhook-Secret'] = secret;
@@ -44,5 +44,24 @@ export async function dispatchN8nWorkflowEvent(
       dispatched: false,
       reason: error instanceof Error ? error.message : 'n8n dispatch failed',
     };
+  }
+}
+
+export function allowedWebhook(
+  value: string,
+  development = process.env.NODE_ENV === 'development',
+) {
+  try {
+    const u = new URL(value);
+    return (
+      !u.username &&
+      !u.password &&
+      (u.protocol === 'https:' ||
+        (development &&
+          u.protocol === 'http:' &&
+          ['127.0.0.1', 'localhost', '[::1]'].includes(u.hostname)))
+    );
+  } catch {
+    return false;
   }
 }

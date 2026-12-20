@@ -1,8 +1,13 @@
+import { readJob } from '@/lib/n8n/analysis';
 import 'server-only';
 
 import { createClient } from '@/lib/supabase/server';
 
 export type CallDetail = {
+  job: Awaited<ReturnType<typeof readJob>>;
+  business: string;
+  owner: boolean;
+  slot: string | null;
   test: boolean;
   transcriptText: string | null;
   id: string;
@@ -40,7 +45,7 @@ export async function getCallDetail(id: string): Promise<CallDetail | null> {
   if (!user) return null;
   const { data: membership } = await supabase
     .from('business_members')
-    .select('business_id')
+    .select('business_id,role')
     .eq('user_id', user.id)
     .limit(1)
     .maybeSingle();
@@ -48,7 +53,7 @@ export async function getCallDetail(id: string): Promise<CallDetail | null> {
   const { data: call, error } = await supabase
     .from('calls')
     .select(
-      'id, provider,raw_metadata, customer_phone, customer_id, direction, language, start_time, end_time, duration_seconds, status, category, outcome, summary, transcript, recording_url, follow_up_required, customers(name), leads(id, category, summary, status)',
+      'id, provider,extracted_requirements,raw_metadata, customer_phone, customer_id, direction, language, start_time, end_time, duration_seconds, status, category, outcome, summary, transcript, recording_url, follow_up_required, customers(name), leads(id, category, summary, status)',
     )
     .eq('business_id', membership.business_id)
     .eq('id', id)
@@ -79,6 +84,16 @@ export async function getCallDetail(id: string): Promise<CallDetail | null> {
     }
   }
   return {
+    business: membership.business_id,
+    owner: membership.role === 'owner',
+    job:
+      call.provider === 'sarvam'
+        ? await readJob(membership.business_id, id)
+        : null,
+    slot:
+      typeof call.extracted_requirements?.preferred_reschedule_slot === 'string'
+        ? call.extracted_requirements.preferred_reschedule_slot
+        : null,
     test: call.provider === 'sarvam_test',
     transcriptText:
       typeof call.raw_metadata?.transcript_text === 'string'
@@ -97,7 +112,10 @@ export async function getCallDetail(id: string): Promise<CallDetail | null> {
     language: call.language,
     status: call.status,
     category: call.category,
-    outcome: call.outcome,
+    outcome:
+      typeof call.extracted_requirements?.call_outcome === 'string'
+        ? call.extracted_requirements.call_outcome
+        : call.outcome,
     summary: call.summary,
     transcript,
     recordingUrl,

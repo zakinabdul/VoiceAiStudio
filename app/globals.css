@@ -406,3 +406,10 @@ button:disabled{cursor:default}
 .signup-share p{margin-bottom:0}
 .signup-share [role=status]:not(:empty){display:block;margin-top:8px;color:#4034ab;font-weight:600}
 @media(max-width:620px){.signup-share .primary-button{width:100%}}
+
+.cw-analysis {display:grid;gap:14px;min-width:0;overflow-wrap:anywhere}
+.cw-analysis .panel-heading {margin:0;flex-wrap:wrap;gap:8px}
+.cw-analysis .panel-heading strong {color:#126356;background:#e3f6ee;border-radius:20px;padding:5px 10px;font-size:12px}
+.cw-analysis p {font-size:14px;line-height:1.6;margin:0}
+.cw-analysis aside {border-left:3px solid #169880;background:rgba(22,152,128,.08);padding:14px;border-radius:6px;font-size:14px}
+.cw-analysis form {display:flex;align-items:center;flex-wrap:wrap;gap:10px}

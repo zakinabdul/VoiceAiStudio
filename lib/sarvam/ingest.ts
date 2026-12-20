@@ -1,3 +1,4 @@
+import { sendAnalysis } from '@/lib/n8n/analysis';
 import { planCall } from './decisions';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { dispatchN8nWorkflowEvent } from '@/lib/n8n/dispatcher';
@@ -368,11 +369,20 @@ export async function ingestSarvamWebhook(params: {
       lead_id: leadId,
       follow_up_task_id: followUpTaskId,
     };
+    const sent =
+      params.mode === 'live_verified' &&
+      normalized.status === 'completed' &&
+      (await sendAnalysis(businessId, callId).catch(() => {
+        console.warn('Analysis unavailable', eventId);
+        return false;
+      }));
     const deliveries = await Promise.all([
-      dispatchN8nWorkflowEvent('call.completed', {
-        ...ids,
-        status: normalized.status,
-      }),
+      sent
+        ? { dispatched: true }
+        : dispatchN8nWorkflowEvent('call.completed', {
+            ...ids,
+            status: normalized.status,
+          }),
       ...(leadId ? [dispatchN8nWorkflowEvent('lead.created', ids)] : []),
       ...(followUpTaskId
         ? [dispatchN8nWorkflowEvent('follow_up.created', ids)]

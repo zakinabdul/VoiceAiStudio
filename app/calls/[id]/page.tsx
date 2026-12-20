@@ -1,3 +1,4 @@
+import { AnalysisPanel } from '@/components/dashboard/analysis';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { Suspense } from 'react';
@@ -129,11 +130,20 @@ async function CallDetails({ params }: { params: Promise<{ id: string }> }) {
             {call.summary || 'No summary was provided for this call.'}
           </p>
           <div className="detail-tags">
+            {call.slot && <span>Requested slot · {call.slot}</span>}
             {call.category && <span>{call.category.replaceAll('_', ' ')}</span>}
             {call.outcome && <span>{call.outcome.replaceAll('_', ' ')}</span>}
             {call.followUpRequired && <span>Follow-up required</span>}
           </div>
         </section>
+        {call.job && (
+          <AnalysisPanel
+            job={call.job}
+            business={call.business}
+            owner={call.owner}
+            id={id}
+          />
+        )}
         {call.recordingUrl && (
           <section className="panel detail-panel">
             <div className="panel-heading">

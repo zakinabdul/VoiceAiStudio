@@ -58,8 +58,8 @@ function pickBoolean(
       const value = source[key];
       if (typeof value === 'boolean') return value;
       if (typeof value === 'string') {
-        if (value.toLowerCase() === 'true') return true;
-        if (value.toLowerCase() === 'false') return false;
+        if (value.trim().toLowerCase() === 'true') return true;
+        if (value.trim().toLowerCase() === 'false') return false;
       }
     }
   }
@@ -234,11 +234,22 @@ export function normalizeSarvamWebhookPayload(rawPayload: unknown):
     'call_category',
   ]);
   const rawOutcome = pickString(varSources, ['outcome', 'call_outcome']);
-  const explicitFollowUp = pickBoolean(varSources, [
-    'follow_up_required',
-    'requires_follow_up',
-    'callback_requested',
-  ]);
+  const dentalOutcome = rawOutcome?.trim().toLowerCase();
+  const explicitFollowUp =
+    pickBoolean(varSources, [
+      'follow_up_required',
+      'requires_follow_up',
+      'callback_requested',
+    ]) ??
+    ([
+      'callback_requested',
+      'rescheduled',
+      'cancelled',
+      'wrong_person',
+      'unclear',
+    ].includes(dentalOutcome || '')
+      ? true
+      : null);
 
   const hasRequest =
     !!pickString(varSources.slice(0, 2), ['follow_up_at', 'callback_at']) ||

@@ -1,3 +1,4 @@
+import { settings as analysisSettings } from '@/lib/n8n/analysis';
 import 'server-only';
 import { dailyBrief, type Brief } from './brief';
 import { getInbox, type Inbox } from './inbox';
@@ -21,6 +22,10 @@ export type SectionData = {
   inbox?: Inbox;
   members?: Member[];
   contacts?: Choice[];
+  automation?: {
+    business: string;
+    config: Awaited<ReturnType<typeof analysisSettings>>;
+  };
   invitations?: { id: string; email: string; role: string }[];
   contextLead?: {
     id: string;
@@ -533,6 +538,10 @@ export async function getSectionData(
     }));
   }
   if (section === 'settings' && membership.role === 'owner') {
+    result.automation = {
+      business: membership.business_id,
+      config: await analysisSettings(membership.business_id),
+    };
     const pending = await supabase
       .from('business_invitations')
       .select('id,email,role')

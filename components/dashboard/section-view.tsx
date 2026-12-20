@@ -24,6 +24,7 @@ import HistoryControls from '@/components/agents/history-controls';
 import AgentConnection from '@/components/agents/agent-connection';
 import { RecordFields } from './record-fields';
 import { DailyBrief } from './brief';
+import { AutomationSettings } from './analysis';
 import { Team } from './team';
 import type { SectionData, SectionRecord } from '@/lib/dashboard/sections';
 
@@ -242,6 +243,9 @@ export default function SectionView({
               </Link>
             ))}
           </nav>
+        )}
+        {section === 'settings' && data.automation && (
+          <AutomationSettings {...data.automation} />
         )}
         {section === 'settings' && !data.demoMode && <Team data={data} />}
         {section === 'settings' && data.rows[0] ? (
