@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { Eye, EyeOff } from 'lucide-react';
 import { useEffect, useRef, useState, useTransition } from 'react';
 import {
   requestPasswordReset,
@@ -20,6 +21,8 @@ export default function AuthForm({
   const [pending, startTransition] = useTransition();
   const formRef = useRef<HTMLFormElement>(null);
   const [receipt, setReceipt] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   useEffect(() => {
     if (!receipt) return;
     let cancelled = false;
@@ -141,18 +144,41 @@ export default function AuthForm({
           </label>
         )}
         {mode !== 'forgot' && mode !== 'reset' && (
-          <label>
+          <label className="auth-password-label">
             Password
-            <input
-              name="password"
-              type="password"
-              autoComplete={isLogin ? 'current-password' : 'new-password'}
-              placeholder={
-                isLogin ? 'Enter your password' : 'At least 8 characters'
-              }
-              minLength={isLogin ? undefined : 8}
-              required
-            />
+            <span className="auth-password-control">
+              <input
+                name="password"
+                type={showPassword ? 'text' : 'password'}
+                autoComplete={isLogin ? 'current-password' : 'new-password'}
+                placeholder={
+                  isLogin ? 'Enter your password' : 'At least 8 characters'
+                }
+                minLength={isLogin ? undefined : 8}
+                required
+              />
+              <button type="button" className="auth-password-toggle" aria-label={showPassword ? 'Hide password' : 'Show password'} aria-pressed={showPassword} onClick={() => setShowPassword((shown) => !shown)}>
+                {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+              </button>
+            </span>
+          </label>
+        )}
+        {mode === 'signup' && (
+          <label className="auth-password-label">
+            Confirm password
+            <span className="auth-password-control">
+              <input
+                name="confirm_password"
+                type={showConfirmPassword ? 'text' : 'password'}
+                autoComplete="new-password"
+                placeholder="Enter your password again"
+                minLength={8}
+                required
+              />
+              <button type="button" className="auth-password-toggle" aria-label={showConfirmPassword ? 'Hide confirmation password' : 'Show confirmation password'} aria-pressed={showConfirmPassword} onClick={() => setShowConfirmPassword((shown) => !shown)}>
+                {showConfirmPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+              </button>
+            </span>
           </label>
         )}
         {mode === 'reset' && (

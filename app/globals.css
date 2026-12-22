@@ -301,6 +301,7 @@ dialog.modal-backdrop{width:100%;height:100%;max-height:none;max-width:none;bord
 .auth-form-wrap form>label,.auth-options,.auth-switch{font-size:14px;color:#363c56}
 .auth-form-wrap input:not([type=checkbox]){height:49px;font-size:16px;padding:0 15px;border-radius:9px;border:1px solid #d6d9e7}
 .auth-form-wrap input:focus-visible,.business-form input:focus-visible,.table-search:focus-within{outline:3px solid #968bf8;outline-offset:2px}
+.auth-password-control{position:relative;display:block;width:100%}.auth-password-control input{padding-right:48px!important}.auth-password-toggle{position:absolute;right:7px;top:50%;transform:translateY(-50%);display:grid;place-items:center;width:36px;height:36px;padding:0;border:0;border-radius:7px;background:transparent;color:#65708a;cursor:pointer}.auth-password-toggle:hover{background:#f0efff;color:#5141c1}.auth-password-toggle:focus-visible{outline:2px solid #5141c1;outline-offset:1px}
 .auth-form-wrap a{color:#5141c1;font-weight:600}
 .auth-options{justify-content:flex-end}
 .auth-submit{height:49px;font-size:16px}

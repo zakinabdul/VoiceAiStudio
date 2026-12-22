@@ -43,11 +43,14 @@ export async function signUp(formData: FormData) {
   const fullName = String(formData.get('full_name') ?? '').trim();
   const email = String(formData.get('email') ?? '').trim();
   const password = String(formData.get('password') ?? '');
+  const confirmation = String(formData.get('confirm_password') ?? '');
   if (!fullName || !email || password.length < 8)
     return {
       error:
         'Enter your name, a valid email, and a password with at least 8 characters.',
     };
+  if (password !== confirmation)
+    return { error: 'Your passwords do not match.' };
   const baseUrl = process.env.NEXT_PUBLIC_APP_URL ?? 'http://localhost:3000';
   const { data, error } = await supabase.auth.signUp({
     email,
