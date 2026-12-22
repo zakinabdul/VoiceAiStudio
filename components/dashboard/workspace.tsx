@@ -1,6 +1,6 @@
 'use client';
 import { usePathname } from 'next/navigation';
-import Link from 'next/link';
+import Link, { useLinkStatus } from 'next/link';
 import {
   LayoutDashboard,
   Phone,
@@ -12,9 +12,6 @@ import {
   Settings2,
   ArrowUpRight,
 } from 'lucide-react';
-import { InboxMenu } from './inbox';
-import type { Inbox } from '@/lib/dashboard/inbox';
-import AccountMenu from '../auth/account-menu';
 import { Brand, Signal } from '../brand';
 
 const links = [
@@ -27,18 +24,15 @@ const links = [
   ['Analytics', '/analytics', ChartColumn],
   ['Settings', '/settings', Settings2],
 ] as const;
-type Identity = {
-  inbox?: Inbox;
-  businessName: string;
-  userName: string;
-  userRole: string;
-  demoMode: boolean;
-};
+function Feedback() {
+  const { pending } = useLinkStatus();
+  return pending ? <i className="nav-pending" aria-label="Opening" /> : null;
+}
 export default function Workspace({
-  data,
+  header,
   children,
 }: {
-  data: Identity;
+  header: React.ReactNode;
   children: React.ReactNode;
 }) {
   const path = usePathname();
@@ -57,6 +51,7 @@ export default function Workspace({
               href={href}
             >
               <Icon size={18} />
+              <Feedback />
               <span>{name}</span>
             </Link>
           ))}
@@ -67,31 +62,7 @@ export default function Workspace({
         </Link>
       </aside>
       <main className="main-area">
-        <header className="topbar">
-          <Link href="/settings" className="business-link">
-            <span className="workspace-avatar">{data.businessName[0]}</span>
-            <strong>{data.businessName}</strong>
-          </Link>
-          <div className="topbar-actions">
-            {data.inbox ? (
-              <InboxMenu inbox={data.inbox} />
-            ) : (
-              <Link
-                href="/follow-ups"
-                className="help-button"
-                aria-label="Follow-ups"
-              >
-                <CalendarDays size={17} />
-                <span>Follow-ups</span>
-              </Link>
-            )}
-            <AccountMenu
-              name={data.userName}
-              role={data.userRole}
-              demoMode={data.demoMode}
-            />
-          </div>
-        </header>
+        <header className="topbar">{header}</header>
         {children}
       </main>
     </div>

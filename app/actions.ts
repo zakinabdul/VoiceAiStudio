@@ -1,5 +1,7 @@
 'use server';
 
+import { receiptUser, signupReceipt } from '@/lib/auth/confirmation';
+import { createAdminClient } from '@/lib/supabase/admin';
 import { categories, priorities, parseDue } from '@/lib/crm/work';
 import { z } from 'zod';
 import { normalizePhoneNumber } from '@/lib/utils/format';
@@ -56,12 +58,23 @@ export async function signUp(formData: FormData) {
     },
   });
   if (error) return { error: error.message };
-  if (!data.session)
+  if (!data.session) {
+    const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
     return {
-      success:
-        'Check your email to confirm your account, then sign in to create your workspace.',
+      receipt: key && data.user ? signupReceipt(data.user.id, key) : null,
+      success: 'Open the confirmation link in your email.',
     };
+  }
   redirect('/onboarding');
+}
+
+export async function signupStatus(receipt: string) {
+  const id = receiptUser(receipt, process.env.SUPABASE_SERVICE_ROLE_KEY || '');
+  if (!id) return 'expired';
+  const admin = createAdminClient();
+  if (!admin) return 'expired';
+  const { data } = await admin.auth.admin.getUserById(id);
+  return data.user?.email_confirmed_at ? 'confirmed' : 'waiting';
 }
 
 export async function requestPasswordReset(formData: FormData) {
@@ -103,26 +116,17 @@ export async function updatePassword(formData: FormData) {
   redirect('/login?reset=1');
 }
 
-export async function createBusinessWorkspace(formData: FormData) {
-  const supabase = await createClient();
-  if (!supabase)
-    return { error: 'Connect Supabase before creating a workspace.' };
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) redirect('/login');
-  const name = String(formData.get('business_name') ?? '').trim();
-  if (name.length < 2)
-    return { error: 'Enter a business name with at least 2 characters.' };
-  const { error } = await supabase.rpc('create_business_workspace', {
-    p_name: name,
-    p_industry: String(formData.get('industry') ?? '').trim() || null,
-  });
+export async function claimOwner(_previous: string, form: FormData) {
+  const code = z.uuid().safeParse(String(form.get('code') ?? '').trim());
+  if (!code.success) return 'Enter the full invitation code.';
+  const db = await createClient();
+  const user = (await db?.auth.getUser())?.data.user;
+  if (!db || !user) redirect('/login');
+  if (!user.email_confirmed_at) return 'Confirm your email before joining.';
+  const { error } = await db.rpc('claim_pilot_owner', { p_code: code.data });
   if (error)
-    return {
-      error:
-        'Could not create the workspace. Run the Supabase migration and try again.',
-    };
+    return 'Check the invited email and code, or ask the operator for a new invitation.';
+  revalidatePath('/', 'layout');
   redirect('/');
 }
 
@@ -344,74 +348,6 @@ export async function createWorkspaceRecord(
   }
   revalidatePath('/', 'layout');
   return { success: lead ? 'Lead saved.' : 'Follow-up saved.' };
-}
-
-export async function connectSarvamAgent(formData: FormData) {
-  const supabase = await createClient();
-  if (!supabase)
-    return { error: 'Connect Supabase before linking a voice agent.' };
-
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return { error: 'Sign in before linking a voice agent.' };
-
-  const { data: membership } = await supabase
-    .from('business_members')
-    .select('business_id, role')
-    .eq('user_id', user.id)
-    .limit(1)
-    .maybeSingle();
-  if (!membership)
-    return { error: 'Your account is not connected to a business workspace.' };
-  if (!['owner', 'admin'].includes(membership.role)) {
-    return { error: 'Only a business owner or admin can link a voice agent.' };
-  }
-
-  const agentId = String(formData.get('provider_agent_id') ?? '').trim();
-  const name = String(formData.get('name') ?? '').trim();
-  const deploymentId = String(
-    formData.get('provider_deployment_id') ?? '',
-  ).trim();
-  const supportedLanguages = formData
-    .getAll('supported_languages')
-    .filter(
-      (value): value is string =>
-        typeof value === 'string' && ['Malayalam', 'English'].includes(value),
-    );
-
-  if (agentId.length < 3 || agentId.length > 200)
-    return { error: 'Enter a valid Sarvam agent ID.' };
-  if (name.length < 2 || name.length > 120)
-    return { error: 'Enter an agent name between 2 and 120 characters.' };
-  if (deploymentId.length > 200)
-    return { error: 'Deployment ID must be 200 characters or fewer.' };
-  if (supportedLanguages.length === 0)
-    return { error: 'Select at least one supported language.' };
-
-  const { error } = await supabase.from('agents').upsert(
-    {
-      business_id: membership.business_id,
-      provider: 'sarvam',
-      provider_agent_id: agentId,
-      provider_deployment_id: deploymentId || null,
-      name,
-      status: 'active',
-      supported_languages: [...new Set(supportedLanguages)],
-    },
-    { onConflict: 'business_id,provider,provider_agent_id' },
-  );
-
-  if (error?.code === '23505')
-    return { error: 'This Sarvam agent is already linked to the business.' };
-  if (error)
-    return {
-      error:
-        'Could not link the Sarvam agent. Check your workspace access and try again.',
-    };
-
-  revalidatePath('/agents');
-  return { success: 'Sarvam agent linked to this business.' };
 }
 
 export async function updateRecordStatus(

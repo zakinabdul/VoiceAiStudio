@@ -1,7 +1,7 @@
 import { settings as analysisSettings } from '@/lib/n8n/analysis';
 import 'server-only';
 import { dailyBrief, type Brief } from './brief';
-import { getInbox, type Inbox } from './inbox';
+
 import {
   displayName,
   openTasks,
@@ -14,12 +14,12 @@ import {
 import { z } from 'zod';
 import { isSupabaseAdminConfigured } from '../supabase/config';
 
-import { createClient } from '@/lib/supabase/server';
+import { workspaceSession } from './session';
 
 export type SectionRecord = Record<string, string | number | null>;
 export type SectionData = {
   brief?: Brief;
-  inbox?: Inbox;
+
   members?: Member[];
   contacts?: Choice[];
   automation?: {
@@ -130,11 +130,10 @@ const definitions: Record<
   },
   agents: {
     title: 'AI receptionist',
-    description:
-      'Link the voice agent you already configured in Sarvam to this business.',
+    description: 'Review your managed receptionist and signed call deliveries.',
     table: 'agents',
     select:
-      'id, name, provider, provider_agent_id, provider_deployment_id, supported_languages, updated_at',
+      'id, name, provider, provider_agent_id, provider_deployment_id, supported_languages, status, updated_at',
     columns: [
       'Agent',
       'Provider',
@@ -398,7 +397,8 @@ function mapRow(section: string, row: Record<string, unknown>): SectionRecord {
         Languages: Array.isArray(row.supported_languages)
           ? row.supported_languages.join(', ')
           : '—',
-        'Link status': 'Linked',
+        'Link status':
+          row.status === 'active' ? 'Linked' : String(row.status || 'Unknown'),
         'Last linked': date(row.updated_at),
       };
   }
@@ -435,19 +435,9 @@ export async function getSectionData(
     userRole,
     canManageAgents,
   });
-  const supabase = await createClient();
-  if (!supabase) return build(true, testsOnly ? [] : (demoRows[section] ?? []));
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) throw new Error('Workspace access required');
-  const { data: membership } = await supabase
-    .from('business_members')
-    .select('business_id, role, businesses(name)')
-    .eq('user_id', user.id)
-    .limit(1)
-    .maybeSingle();
-  if (!membership) throw new Error('Workspace access required');
+  const session = await workspaceSession();
+  if (!session) return build(true, testsOnly ? [] : (demoRows[section] ?? []));
+  const { supabase, user, membership } = session;
   const scopedQuery = supabase
     .from(definition.table)
     .select(definition.select)
@@ -485,16 +475,80 @@ export async function getSectionData(
     if (queue === 'completed')
       scopedQuery.eq('status', task ? 'completed' : 'converted');
   }
-  const { data, error } = await (scopedQuery
-    .order(definition.order, {
-      ascending: task && !!queue && queue !== 'completed',
-      nullsFirst: false,
-    })
-    .order('id')
-    .range((batch - 1) * 100, batch * 100) as unknown as Promise<{
-    data: Record<string, unknown>[] | null;
-    error: unknown;
-  }>);
+  const ownerSettings = section === 'settings' && membership.role === 'owner';
+  const leadId =
+    task && query.lead && z.uuid().safeParse(query.lead).success
+      ? query.lead
+      : null;
+  const diagnostics =
+    section === 'agents' &&
+    ['owner', 'admin'].includes(membership.role) &&
+    isSupabaseAdminConfigured();
+  const [
+    { data, error },
+    team,
+    contacts,
+    linked,
+    pending,
+    config,
+    brief,
+    events,
+  ] = await Promise.all([
+    scopedQuery
+      .order(definition.order, {
+        ascending: task && !!queue && queue !== 'completed',
+        nullsFirst: false,
+      })
+      .order('id')
+      .range((batch - 1) * 100, batch * 100) as unknown as Promise<{
+      data: Record<string, unknown>[] | null;
+      error: unknown;
+    }>,
+    work || section === 'settings'
+      ? supabase
+          .from('business_members')
+          .select('user_id,role,profiles(full_name,email)')
+          .eq('business_id', membership.business_id)
+      : null,
+    work
+      ? supabase
+          .from('customers')
+          .select('id,name,phone')
+          .eq('business_id', membership.business_id)
+          .order('last_interaction_at', { ascending: false })
+          .limit(200)
+      : null,
+    leadId
+      ? supabase
+          .from('leads')
+          .select('id,customer_id,summary,assigned_to')
+          .eq('business_id', membership.business_id)
+          .eq('id', leadId)
+          .maybeSingle()
+      : null,
+    ownerSettings
+      ? supabase
+          .from('business_invitations')
+          .select('id,email,role')
+          .eq('business_id', membership.business_id)
+          .eq('status', 'pending')
+      : null,
+    ownerSettings ? analysisSettings(membership.business_id) : null,
+    section === 'analytics'
+      ? dailyBrief(supabase, membership.business_id)
+      : undefined,
+    diagnostics
+      ? supabase
+          .from('webhook_events')
+          .select('processed_at,payload->>app_id,payload->>deployment_id')
+          .eq('business_id', membership.business_id)
+          .eq('provider', 'sarvam')
+          .eq('signature_verified', true)
+          .eq('processing_status', 'processed')
+          .order('processed_at', { ascending: false })
+          .limit(100)
+      : null,
+  ]);
   const relation = Array.isArray(membership.businesses)
     ? membership.businesses[0]
     : membership.businesses;
@@ -523,11 +577,7 @@ export async function getSectionData(
     userRole,
     canManageAgents,
   );
-  if (work || section === 'settings') {
-    const team = await supabase
-      .from('business_members')
-      .select('user_id,role,profiles(full_name,email)')
-      .eq('business_id', membership.business_id);
+  if (team) {
     if (team.error) throw new Error('Team unavailable');
     result.members = team.data.map((entry) => ({
       id: entry.user_id,
@@ -537,36 +587,23 @@ export async function getSectionData(
       role: entry.role,
     }));
   }
-  if (section === 'settings' && membership.role === 'owner') {
+  if (pending) {
     result.automation = {
       business: membership.business_id,
-      config: await analysisSettings(membership.business_id),
+      config,
     };
-    const pending = await supabase
-      .from('business_invitations')
-      .select('id,email,role')
-      .eq('business_id', membership.business_id)
-      .eq('status', 'pending');
+
     if (pending.error) throw new Error('Invitations unavailable');
     result.invitations = pending.data;
   }
-  if (work) {
-    if (task && query.lead && z.uuid().safeParse(query.lead).success) {
-      const { data: lead } = await supabase
-        .from('leads')
-        .select('id,customer_id,summary,assigned_to')
-        .eq('business_id', membership.business_id)
-        .eq('id', query.lead)
-        .maybeSingle();
+  if (contacts) {
+    if (linked) {
+      const lead = linked.data;
+
       if (!lead) return null;
       result.contextLead = lead;
     }
-    const contacts = await supabase
-      .from('customers')
-      .select('id,name,phone')
-      .eq('business_id', membership.business_id)
-      .order('last_interaction_at', { ascending: false })
-      .limit(200);
+
     if (contacts.error) throw new Error('Customer list unavailable');
     const pinned = [
       query.customer,
@@ -607,9 +644,8 @@ export async function getSectionData(
       });
     });
   }
-  if (section === 'analytics')
-    result.brief = await dailyBrief(supabase, membership.business_id);
-  result.inbox = await getInbox(supabase, membership.business_id, user.id);
+  if (brief) result.brief = brief;
+
   result.batch = batch;
   result.hasMore = (data?.length ?? 0) > 100;
   if (section === 'agents' && canManageAgents) {
@@ -619,20 +655,12 @@ export async function getSectionData(
         'Call storage is disabled. Configure the Supabase service-role key on the server.';
     else if (!secret || secret.includes('your_sarvam_webhook'))
       result.diagnostics = 'Configure the Sarvam signing secret on the server.';
-    else {
-      const events = await supabase
-        .from('webhook_events')
-        .select('processed_at,payload->>app_id,payload->>deployment_id')
-        .eq('business_id', membership.business_id)
-        .eq('provider', 'sarvam')
-        .eq('signature_verified', true)
-        .eq('processing_status', 'processed')
-        .order('processed_at', { ascending: false })
-        .limit(100);
+    else if (events) {
       result.diagnostics = events.error
         ? 'Delivery history unavailable.'
         : 'Checking the last 100 signed, processed events. Finish a call through your Sarvam deployment and refresh.';
       result.rows.forEach((row) => {
+        if (row['Link status'] !== 'Linked') return;
         const match = events.data?.find(
           (event) =>
             event.app_id === row['Agent ID'] &&

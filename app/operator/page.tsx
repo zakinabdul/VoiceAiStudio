@@ -1,3 +1,7 @@
+import { operatorAllowed } from '@/lib/pilot/setup';
+import { Pilot, CreatePilot } from '@/components/dashboard/pilot';
+import SignOutButton from '@/components/auth/sign-out-button';
+import { z } from 'zod';
 import { Suspense } from 'react';
 import Link from 'next/link';
 import { io } from 'next/cache';
@@ -10,7 +14,7 @@ import { Brand } from '@/components/brand';
 export default function Operator({
   searchParams,
 }: {
-  searchParams: Promise<{ page?: string }>;
+  searchParams: Promise<{ page?: string; business?: string }>;
 }) {
   return (
     <Suspense
@@ -24,7 +28,7 @@ export default function Operator({
 async function Overview({
   searchParams,
 }: {
-  searchParams: Promise<{ page?: string }>;
+  searchParams: Promise<{ page?: string; business?: string }>;
 }) {
   await io();
   const client = await createClient();
@@ -32,12 +36,48 @@ async function Overview({
   const {
     data: { user },
   } = await client.auth.getUser();
-  const allowed = process.env.CALLWELL_OPERATOR_USER_IDS?.split(',')
-    .map((id) => id.trim())
-    .filter(Boolean);
-  if (!user || !allowed?.includes(user.id)) notFound();
+  if (!user || !operatorAllowed(user.id)) notFound();
   const admin = createAdminClient();
   if (!admin) throw Error('Operator storage unavailable');
+  const selected = (await searchParams).business;
+  if (selected) {
+    if (!z.uuid().safeParse(selected).success) notFound();
+    const [{ data: record }, { data: company }] = await Promise.all([
+      admin
+        .from('pilot_setups')
+        .select('*')
+        .eq('business_id', selected)
+        .maybeSingle(),
+      admin
+        .from('businesses')
+        .select('name,industry')
+        .eq('id', selected)
+        .maybeSingle(),
+    ]);
+    if (!record || !company) notFound();
+    return (
+      <main className="detail-page">
+        <header className="detail-header">
+          <Brand />
+          <Link href="/operator">All businesses</Link>
+        </header>
+        <div className="dashboard-content">
+          <div className="page-heading">
+            <div>
+              <h1>{company.name}</h1>
+              <p className="page-subtitle">
+                {company.industry} · Private setup
+              </p>
+            </div>
+          </div>
+          <Pilot
+            setup={record}
+            key={record.business_id + ':' + record.revision}
+          />
+        </div>
+      </main>
+    );
+  }
   const page = Math.max(
     1,
     Math.min(100000, Math.floor(Number((await searchParams).page) || 1)),
@@ -50,10 +90,20 @@ async function Overview({
     .order('id')
     .range((page - 1) * size, page * size - 1);
   if (error) throw Error('Could not read business list');
+  const { data: setups, error: migrationError } = await admin
+    .from('pilot_setups')
+    .select('business_id,state')
+    .in(
+      'business_id',
+      data.length
+        ? data.map((b) => b.id)
+        : ['00000000-0000-0000-0000-000000000000'],
+    );
   const month = istInput(new Date().toISOString()).slice(0, 7);
   const since = parseDue(month + '-01T00:00')!;
   const rows = await Promise.all(
     data.map(async (business) => {
+      const pilot = setups?.find((s) => s.business_id === business.id);
       const scoped = (table: string) =>
         admin
           .from(table)
@@ -78,6 +128,18 @@ async function Overview({
           <td>
             <strong>{business.name}</strong>
           </td>
+          <td>
+            {pilot ? (
+              <Link
+                className="record-link"
+                href={'/operator?business=' + business.id}
+              >
+                Manage · {pilot.state}
+              </Link>
+            ) : (
+              'Existing mapping'
+            )}
+          </td>
           <td>{business.industry || '—'}</td>
           <td>{team.count ?? '—'}</td>
           <td>{agents.count ?? '—'}</td>
@@ -97,7 +159,8 @@ async function Overview({
     <main className="detail-page">
       <header className="detail-header">
         <Brand />
-        <Link href="/">Back to workspace</Link>
+        <Link href="/">Workspace</Link>
+        <SignOutButton />
       </header>
       <div className="dashboard-content">
         <div className="page-heading">
@@ -109,6 +172,14 @@ async function Overview({
             </p>
           </div>
         </div>
+        {migrationError ? (
+          <section className="panel pilot-card">
+            <h2>Setup unavailable</h2>
+            <p>Check the private pilot migration and service role access.</p>
+          </section>
+        ) : (
+          <CreatePilot />
+        )}
         <div className="panel">
           <div className="table-scroll">
             <table className="calls-table">
@@ -116,6 +187,7 @@ async function Overview({
                 <tr>
                   {[
                     'Business',
+                    'Setup',
                     'Industry',
                     'Team',
                     'Active mappings',

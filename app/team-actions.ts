@@ -1,4 +1,5 @@
 'use server';
+import { sendInvitation } from '@/lib/pilot/invitation';
 import { createClient } from '@/lib/supabase/server';
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
@@ -43,7 +44,11 @@ export async function manageTeam(form: FormData) {
       { onConflict: 'business_id,email' },
     );
     if (error) return 'Could not prepare the invitation.';
-    message = 'Invitation saved. Copy the signup link below.';
+    const { data: workspace } = await db.from('businesses')
+      .select('name').eq('id', business).single();
+    message = workspace
+      ? await sendInvitation({ email, business: workspace.name, role: role === 'admin' ? 'admin' : 'staff' })
+      : 'Invitation saved. Could not load the business for email.';
   } else if (action === 'revoke') {
     const { error } = await db
       .from('business_invitations')

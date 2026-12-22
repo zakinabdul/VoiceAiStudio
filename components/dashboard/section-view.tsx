@@ -18,10 +18,10 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import Profile from './profile';
-import Workspace from './workspace';
 import { useSearchParams } from 'next/navigation';
-import HistoryControls from '@/components/agents/history-controls';
 import AgentConnection from '@/components/agents/agent-connection';
+import HistoryControls from '@/components/agents/history-controls';
+
 import { RecordFields } from './record-fields';
 import { DailyBrief } from './brief';
 import { AutomationSettings } from './analysis';
@@ -119,7 +119,7 @@ export default function SectionView({
   }
 
   return (
-    <Workspace data={data}>
+    <>
       <div className="dashboard-content section-content">
         <div className="page-heading">
           <div>
@@ -162,13 +162,7 @@ export default function SectionView({
             </span>
           </div>
         )}
-        {section === 'agents' && (
-          <AgentConnection
-            canManage={data.canManageAgents}
-            demoMode={data.demoMode}
-            linkedCount={data.rows.length}
-          />
-        )}
+        {section === 'agents' && <AgentConnection />}
         {section === 'agents' &&
           data.canManageAgents &&
           data.rows.length > 0 && <HistoryControls agents={data.rows} />}
@@ -612,7 +606,7 @@ export default function SectionView({
           </form>
         </dialog>
       )}
-    </Workspace>
+    </>
   );
 }
 

@@ -3,15 +3,7 @@
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import {
-  Area,
-  AreaChart,
-  CartesianGrid,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts';
+import dynamic from 'next/dynamic';
 import {
   Activity,
   ArrowUpRight,
@@ -28,8 +20,11 @@ import {
   UserRoundPlus,
 } from 'lucide-react';
 import { Attention } from './inbox';
-import Workspace from './workspace';
 import type { DashboardData, DashboardCall } from '@/lib/dashboard/data';
+const ActivityChart = dynamic(() => import('./activity-chart'), {
+  ssr: false,
+  loading: () => <span role="status">Loading activity…</span>,
+});
 const metricConfig = [
   {
     key: 'calls',
@@ -117,7 +112,7 @@ export default function Dashboard({ data }: { data: DashboardData }) {
     ? Math.round((data.totals.answered / data.totals.calls) * 100)
     : 0;
   return (
-    <Workspace data={data}>
+    <>
       <div className="dashboard-content">
         <div className="page-heading">
           <div>
@@ -236,74 +231,7 @@ export default function Dashboard({ data }: { data: DashboardData }) {
               </span>
             </div>
             <div className="chart-wrap">
-              <ResponsiveContainer width="100%" height="100%">
-                <AreaChart
-                  data={data.activity}
-                  margin={{ top: 12, right: 8, left: -20, bottom: 0 }}
-                >
-                  <defs>
-                    <linearGradient
-                      id="incomingFill"
-                      x1="0"
-                      y1="0"
-                      x2="0"
-                      y2="1"
-                    >
-                      <stop
-                        offset="0%"
-                        stopColor="#6454df"
-                        stopOpacity={0.17}
-                      />
-                      <stop offset="100%" stopColor="#6454df" stopOpacity={0} />
-                    </linearGradient>
-                  </defs>
-                  <CartesianGrid
-                    vertical={false}
-                    stroke="#edf0ee"
-                    strokeDasharray="3 5"
-                  />
-                  <XAxis
-                    dataKey="day"
-                    axisLine={false}
-                    tickLine={false}
-                    tick={{ fill: '#929b98', fontSize: 11 }}
-                    dy={10}
-                  />
-                  <YAxis
-                    axisLine={false}
-                    tickLine={false}
-                    tick={{ fill: '#929b98', fontSize: 11 }}
-                  />
-                  <Tooltip
-                    contentStyle={{
-                      border: '1px solid #e8edeb',
-                      borderRadius: 9,
-                      boxShadow: '0 5px 18px #102b2414',
-                      fontSize: 12,
-                    }}
-                  />
-                  <Area
-                    isAnimationActive={false}
-                    type="monotone"
-                    dataKey="incoming"
-                    name="Total calls"
-                    stroke="#6454df"
-                    strokeWidth={2.4}
-                    fill="url(#incomingFill)"
-                    activeDot={{ r: 4, strokeWidth: 2, fill: '#fff' }}
-                  />
-                  <Area
-                    isAnimationActive={false}
-                    type="monotone"
-                    dataKey="answered"
-                    name="Answered"
-                    stroke="#20aa99"
-                    strokeWidth={1.8}
-                    fill="transparent"
-                    activeDot={{ r: 3, strokeWidth: 2, fill: '#fff' }}
-                  />
-                </AreaChart>
-              </ResponsiveContainer>
+              <ActivityChart activity={data.activity} />
             </div>
           </article>
 
@@ -499,7 +427,7 @@ export default function Dashboard({ data }: { data: DashboardData }) {
           </div>
         </section>
       </div>
-    </Workspace>
+    </>
   );
 }
 

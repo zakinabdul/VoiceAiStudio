@@ -2,6 +2,8 @@
 
 Living project handoff for the current workspace. Update this file whenever implementation, configuration, or project priorities change. Keep completed work, known limitations, and planned work clearly separated; do not describe an integration as live until it has been verified end to end.
 
+**Latest handoff — 20 December 2026.** See sections 23–24 and the [Cloudflare setup and recovery guide](CLOUDFLARE.md). These supersede earlier n8n setup notes.
+
 ## 1. Product purpose
 
 Callwell is a business-facing dashboard for organizing customer conversations handled by AI phone receptionists. The first planned voice provider is Sarvam AI, which handles the Malayalam and English voice conversation. Callwell is the management and reporting layer for the resulting calls, customers, leads, and follow-up tasks; it is not a voice-agent builder.
@@ -294,3 +296,43 @@ Verification included an isolated local build, typecheck, 17 Bun tests, git diff
 ## 22. Local staff signup link
 - In Settings, workspace owners see a read-only signup URL and Copy signup link button below Add invitation. If clipboard access fails, the field selects the URL for manual copying. The invitation is matched by email on new account signup.
 - Local NEXT_PUBLIC_SIGNUP_URL points at the public Callwell /signup page for use on other devices. Without an override, the browser origin is used. The signup site and inviting site must use the same Supabase project. No deployment, database changes or invitation emails.
+
+## 23. CRM verification and Phase 2 analysis (2026-12-20)
+
+- Owner reports all Phase 1 CRM and staff tests passed. Phase 2 code is present in b67b46b. Owner reports applying supabase/migrations/202612200001_call_analysis.sql and enabling the linked workspace. The service-only analysis_settings and call_analysis tables hold consent settings and per-call jobs.
+- Sarvam mapping supports string true/false flags, dental outcomes and preferred reschedule slots. The agent's call_summary, call_outcome and preferred_reschedule_slot are supplemented by follow_up_required, human_assistance_required, is_lead and lead_priority. Explicit false flags suppress fallback tasks. Imported sarvam_test calls stay outside automatic analysis.
+- lib/n8n/analysis.ts and dispatcher.ts send eligible transcripts with basic masking and per-attempt request IDs. HTTP loopback is development-only. The callback at app/api/n8n/call-analysis/route.ts checks the separate secret, schema, workspace, call and request ID. Completed results resist replays. Owners control opt-in and retry failed or timed-out jobs. Components in components/dashboard/analysis.tsx display status, scores, sentiment, requirements and suggested actions. Keep business notifications website-only.
+- Phase 2 verification included 20 automated tests, typecheck, lint and isolated build. A temporary fictional call completed through local Callwell, published Docker n8n, Groq and Supabase. The test row was removed. This bypassed Sarvam and the public tunnel. The deployed callback later returned 401 to an unauthenticated POST. A signed live Sarvam delivery and authenticated deployed dashboard flow remain unverified.
+
+## 24. Cloudflare named tunnel transition (2026-12-20)
+
+- Follow [CLOUDFLARE.md](CLOUDFLARE.md) for setup, credential mapping, route checks, restart and rollback. Namecheap registration for borraflow.me expires 24 March 2027 per the owner's screenshot. Renew before expiry if retaining the endpoint. Cloudflare imported seven records. Verify website and mail independently if needed. Cloudflare DNS returned davina.ns.cloudflare.com and tadeo.ns.cloudflare.com while Google still cached the previous nameservers during this check.
+- scripts/callwell-demo.mjs runs the temporary protected gateway on 8787. The Quick Tunnel was still running at handoff. scripts/callwell-tunnel.sh provisions callwell-named-gateway on 8788 and callwell-named-tunnel via a private token file. Both and n8n are running with Docker unless-stopped. The named gateway returned 401 for a missing secret. The owner added the published application route to callwell-local.
+- Verified https://automation.borraflow.me → http://127.0.0.1:8788. Root, editor API, unrelated webhook and GET on the correct path returned 404. POST returned 401 without credentials and 204 with the gateway key and empty JSON. No workflow triggered.
+- Cutover configuration reported complete by owner. Set Vercel N8N_WEBHOOK_URL to https://automation.borraflow.me/webhook/callwell/post-call and confirm the external secret. Redeploy and publish n8n with the Vercel callback. Test the deployed path before retiring the temporary tunnel. See the cutover test below. Move off laptop hosting before depending on this for paying customers.
+
+## 25. Permanent tunnel cutover test (2026-12-20)
+
+A fictional signed POST to the deployed Sarvam webhook returned 200. Analysis went from pending to complete in Supabase. The Friday appointment confirmation produced score 0 and no callback. Named tunnel metrics showed one additional 204 over the initial gateway probe, with no additional 204 on the temporary connector. Removed the unique test call (analysis cascades), contact and webhook event. This test did not originate from Sarvam. Verify the next genuine signed delivery and the authenticated dashboard separately.
+
+## 26. Phase 0 navigation and rehearsal · 22 December 2026
+
+- Local change only. Workspace routes moved under app/(workspace) without changing URLs. Shared shell, skeletons, pending link feedback, lazy activity chart and separately streamed inbox. Protected reads use render-scoped verified user/membership lookups. Proxy refreshes cookies on these routes. API and write authorization stay independent.
+- Seven inbox counts, six daily counters and three overview counts now each use one RLS-scoped embedded-count query. Independent section reads run concurrently. No migrations or persistent private-data cache. Existing membership and business/status indexes cover common filters. Profile authenticated query plans before adding indexes. Public login edge timing cannot establish the Vercel function or database region.
+- Synthetic browser checks with 100 ms fixture latency per request across eight destinations measured 368–638 ms in a local production build and 539–808 ms in warm development. These measurements are not deployed performance. Cold development compilation can take several seconds. Recheck authenticated navigation, inbox totals and role changes on real staging before deployment.
+- See CLIENT-REHEARSAL.md for the manual rehearsal. Operator provisioning and owner handoff are still pending. No workspace reset or provider changes.
+
+## 27. Private pilot onboarding · 22 December 2026
+
+- See CLIENT-REHEARSAL.md for the separate operator account, shared test project and rollout checklist. Operator access is server-only via CALLWELL_OPERATOR_USER_IDS. No UUID was assigned automatically.
+- Local app/operator, lib/pilot and components/dashboard/pilot provide private drafts, manual settings, verified-email owner claim with one-time code, verification evidence and routing activation/pause. The operator never needs to join a client business. Legacy businesses remain listed separately. No provider setup or dialing is automated.
+- New 202612220001_private_pilot.sql migration is required with this release. Restricts workspace provisioning, agent changes, roles and signed call writes. Verified staff signup remains separate. New managed mappings require a unique agent, phone and deployment. Workspace is checked manually because current webhook fields do not establish it. Debug imports use the server after role and existing binding checks.
+- Migration tested in disposable PostgreSQL with synthetic Auth roles. Production browser preview used a mocked backend. Hosted Supabase, Vercel, existing workspaces, external Sarvam and n8n configurations unchanged. Rehearse against the existing shared Supabase test project with a separate operator login. Use only the Phase 1 migration if pilot_setups is absent. See CLIENT-REHEARSAL.md. Phase 2 reliable event recovery is still pending.
+
+## 28. Email invitations and signup confirmation
+
+See [RESEND.md](RESEND.md). Owner codes are emailed with instructions and can be copied separately. Team invitations email signup instructions for new accounts. Configure both Resend HTTP and Supabase SMTP. Deploy /auth/confirm before changing the signup template. Fresh browser and replay tested with simulated Auth. Live delivery and hosted Auth remain unverified.
+
+## 29. Two-device signup
+
+Keep the original form open for ten minutes. A signed status receipt checks confirmation. The signup browser then authenticates with its original form, independently of the email device. See RESEND.md and supabase/templates/confirm-signup.html. Two synthetic browser profiles passed. Hosted template and real email delivery require verification.

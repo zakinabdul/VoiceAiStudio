@@ -1,5 +1,6 @@
 'use server';
 
+import { createAdminClient } from '@/lib/supabase/admin';
 import { revalidatePath } from 'next/cache';
 import { createClient } from '@/lib/supabase/server';
 import { HistoryError, readHistory, testCall } from '@/lib/sarvam/history';
@@ -45,7 +46,9 @@ export async function agentHistory(id: string, operation: 'check' | 'sync') {
       return {
         message: 'API connected. No calls marked as tests in the last 30 days.',
       };
-    const { data, error } = await db
+    const admin = createAdminClient();
+    if (!admin) return { error: 'Call storage unavailable.' };
+    const { data, error } = await admin
       .from('calls')
       .upsert(rows, {
         onConflict: 'business_id,provider,provider_call_id',

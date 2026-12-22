@@ -413,3 +413,30 @@ button:disabled{cursor:default}
 .cw-analysis p {font-size:14px;line-height:1.6;margin:0}
 .cw-analysis aside {border-left:3px solid #169880;background:rgba(22,152,128,.08);padding:14px;border-radius:6px;font-size:14px}
 .cw-analysis form {display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+
+.workspace-skeleton {padding:clamp(18px,4vw,48px);display:grid;gap:14px}
+.workspace-skeleton > * {background:linear-gradient(100deg,#edf1f4 30%,#f8fafb 50%,#edf1f4 70%);background-size:250% 100%;border-radius:10px;height:52px}
+.workspace-skeleton span {height:26px;width:40%}
+.workspace-skeleton span + span {height:14px;width:60%;margin-bottom:16px}
+.nav-link:active,.nav-link:has(.nav-pending) {box-shadow:inset 3px 0 currentColor;background-color:rgba(128,145,154,.13)}
+@media(prefers-reduced-motion:no-preference){
+.workspace-skeleton > * {animation:cw-sweep 1.5s infinite linear}
+@keyframes cw-sweep {from{background-position:100% 0}to{background-position:0 0}}
+}
+
+.pilot-columns,.pilot-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;align-items:start}
+.pilot-columns {grid-template-columns:minmax(0,1.25fr) minmax(0,1fr)}
+.pilot-side {min-width:0}
+.pilot-card {padding:clamp(16px,3vw,28px);margin-bottom:18px;display:grid;gap:14px;min-width:0;overflow-wrap:anywhere}
+.pilot-card h2 {font-size:18px;letter-spacing:-.4px}
+.pilot-card p,.pilot-card [role=status] {font-size:13px;line-height:1.6;color:#506077}
+.pilot-card form,.pilot-card fieldset {display:grid;gap:15px;min-width:0;border:0;padding:0}
+.pilot-card label,.pilot-card legend,.pilot-card h3 {display:grid;gap:7px;font-size:13px;font-weight:550}
+.pilot-card legend {margin-bottom:10px}
+.pilot-card input:not([type=checkbox]),.pilot-card textarea {border:1px solid #d3dbe3;min-width:0;width:100%;padding:11px 12px;border-radius:9px;font:inherit;font-weight:400;line-height:1.45}
+.pilot-card input:focus,.pilot-card textarea:focus {outline:2px solid #6555e2;outline-offset:1px}
+.pilot-card .pilot-check {display:flex;align-items:baseline;gap:9px;font-weight:450;cursor:pointer}
+.pilot-check input {accent-color:#6555e2}
+.pilot-card button {justify-self:start}
+.pilot-card [role=status]:empty {display:none}
+@media(max-width:860px){.pilot-columns,.pilot-grid {grid-template-columns:minmax(0,1fr)}}

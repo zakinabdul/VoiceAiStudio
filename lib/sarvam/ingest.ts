@@ -1,3 +1,4 @@
+import { validBinding } from '@/lib/pilot/setup';
 import { sendAnalysis } from '@/lib/n8n/analysis';
 import { planCall } from './decisions';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -162,7 +163,7 @@ export async function ingestSarvamWebhook(params: {
     // Only an unambiguous active mapping can route a signed call.
     const { data: agent, error: lookupError } = await admin
       .from('agents')
-      .select('id,business_id,provider_deployment_id,status')
+      .select('id,business_id,provider_deployment_id,status,configuration')
       .eq('provider', 'sarvam')
       .eq('provider_agent_id', normalized.provider_agent_id)
       .maybeSingle();
@@ -170,6 +171,7 @@ export async function ingestSarvamWebhook(params: {
     if (
       !agent ||
       agent.status !== 'active' ||
+      !validBinding(agent.configuration, normalized.agent_phone) ||
       (normalized.direction === 'incoming' &&
         agent.provider_deployment_id &&
         agent.provider_deployment_id !== normalized.provider_deployment_id)

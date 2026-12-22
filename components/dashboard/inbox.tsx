@@ -41,15 +41,19 @@ export function InboxMenu({ inbox }: { inbox: Inbox }) {
   const router = useRouter();
   const box = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
+    let last = Date.now();
     function refresh() {
       if (
+        Date.now() - last >= 55000 &&
         document.visibilityState === 'visible' &&
         !document.querySelector(
           'dialog[open],input:focus,textarea:focus,select:focus',
         ) &&
         !location.pathname.startsWith('/settings')
-      )
+      ) {
+        last = Date.now();
         router.refresh();
+      }
     }
     function outside(e: Event) {
       if (box.current && !box.current.contains(e.target as Node))

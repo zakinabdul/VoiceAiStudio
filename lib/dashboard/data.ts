@@ -1,7 +1,8 @@
 import 'server-only';
-import { getInbox, type Inbox } from './inbox';
+import type { Inbox } from './inbox';
+import { workspaceInbox } from './session';
 
-import { createClient } from '@/lib/supabase/server';
+import { workspaceSession } from './session';
 
 export type DashboardCall = {
   id: string;
@@ -217,22 +218,9 @@ export async function getDashboardData(range?: string): Promise<DashboardData> {
         : 'Last 7 days';
   const nowTimestamp = Date.now();
   const now = new Date(nowTimestamp);
-  const supabase = await createClient();
-  if (!supabase) return { ...demo, now: now.toISOString() };
-
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) throw new Error('Dashboard unavailable');
-
-  const { data: membership } = await supabase
-    .from('business_members')
-    .select('business_id, role, businesses(name)')
-    .eq('user_id', user.id)
-    .limit(1)
-    .maybeSingle();
-  if (!membership) throw new Error('Dashboard unavailable');
-
+  const session = await workspaceSession();
+  if (!session) return { ...demo, now: now.toISOString() };
+  const { supabase, user, membership } = session;
   const businessId = membership.business_id;
   const days = range === 'today' ? 1 : range === '30days' ? 30 : 7;
   const dayMs = 86400000;
@@ -245,9 +233,7 @@ export async function getDashboardData(range?: string): Promise<DashboardData> {
   const since = from.toISOString();
   const [
     callsResult,
-    answeredResult,
-    missedResult,
-    customersResult,
+    totalsResult,
     leadsResult,
     followUpsResult,
     agentResult,
@@ -266,25 +252,18 @@ export async function getDashboardData(range?: string): Promise<DashboardData> {
       .order('start_time', { ascending: false })
       .limit(1000),
     supabase
-      .from('calls')
-      .select('id', { count: 'exact', head: true })
-      .eq('business_id', businessId)
-      .neq('provider', 'sarvam_test')
-      .gte('start_time', since)
-      .lte('start_time', now.toISOString())
-      .in('status', ['completed', 'answered']),
-    supabase
-      .from('calls')
-      .select('id', { count: 'exact', head: true })
-      .eq('business_id', businessId)
-      .neq('provider', 'sarvam_test')
-      .gte('start_time', since)
-      .lte('start_time', now.toISOString())
-      .in('status', ['missed', 'failed', 'no_answer', 'busy']),
-    supabase
-      .from('customers')
-      .select('id', { count: 'exact', head: true })
-      .eq('business_id', businessId),
+      .from('businesses')
+      .select('answered:calls(count),missed:calls(count),customers(count)')
+      .eq('id', businessId)
+      .neq('answered.provider', 'sarvam_test')
+      .gte('answered.start_time', since)
+      .lte('answered.start_time', now.toISOString())
+      .in('answered.status', ['completed', 'answered'])
+      .neq('missed.provider', 'sarvam_test')
+      .gte('missed.start_time', since)
+      .lte('missed.start_time', now.toISOString())
+      .in('missed.status', ['missed', 'failed', 'no_answer', 'busy'])
+      .single(),
     supabase
       .from('leads')
       .select('id, category, summary, status, created_at, customers(name)', {
@@ -310,13 +289,12 @@ export async function getDashboardData(range?: string): Promise<DashboardData> {
       .order('updated_at', { ascending: false })
       .limit(1)
       .maybeSingle(),
-    getInbox(supabase, businessId, user.id),
+    workspaceInbox(),
   ]);
   if (
     callsResult.error ||
-    answeredResult.error ||
-    missedResult.error ||
-    customersResult.error ||
+    totalsResult.error ||
+    !totalsResult.data ||
     leadsResult.error ||
     followUpsResult.error ||
     agentResult.error
@@ -416,9 +394,9 @@ export async function getDashboardData(range?: string): Promise<DashboardData> {
           : 'Staff',
     totals: {
       calls: callsResult.count ?? rawCalls.length,
-      answered: answeredResult.count ?? 0,
-      missed: missedResult.count ?? 0,
-      customers: customersResult.count ?? 0,
+      answered: totalsResult.data.answered[0]?.count ?? 0,
+      missed: totalsResult.data.missed[0]?.count ?? 0,
+      customers: totalsResult.data.customers[0]?.count ?? 0,
       leads: leadsResult.count ?? 0,
       followUps: followUpsResult.count ?? 0,
     },

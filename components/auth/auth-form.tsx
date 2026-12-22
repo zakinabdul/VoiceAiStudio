@@ -1,11 +1,12 @@
 'use client';
 
 import Link from 'next/link';
-import { useState, useTransition } from 'react';
+import { useEffect, useRef, useState, useTransition } from 'react';
 import {
   requestPasswordReset,
   signIn,
   signUp,
+  signupStatus,
   updatePassword,
 } from '@/app/actions';
 
@@ -17,6 +18,44 @@ export default function AuthForm({
   const [result, setResult] = useState('');
   const [isError, setIsError] = useState(false);
   const [pending, startTransition] = useTransition();
+  const formRef = useRef<HTMLFormElement>(null);
+  const [receipt, setReceipt] = useState('');
+  useEffect(() => {
+    if (!receipt) return;
+    let cancelled = false;
+    const deadline = Date.now() + 600000;
+    let timer: ReturnType<typeof setTimeout>;
+    function finish(message: string) {
+      formRef.current?.reset();
+      setReceipt('');
+      setResult(message);
+    }
+    async function check() {
+      if (cancelled) return;
+      if (Date.now() >= deadline)
+        return finish('The automatic sign-in window closed. Confirm your email, then sign in.');
+      const state = await signupStatus(receipt).catch(() => 'waiting');
+      if (cancelled) return;
+      if (state === 'expired')
+        return finish('Confirm your email, then sign in.');
+      if (state === 'confirmed' && formRef.current) {
+        // Authenticate independently with the still-open form, never a shared session token.
+        const credentials = new FormData(formRef.current);
+        setResult('Email confirmed. Signing you in…');
+        startTransition(async () => {
+          const response = await signIn(credentials);
+          if (!cancelled && response?.error) finish('Email confirmed. Please sign in to continue.');
+        });
+        return;
+      }
+      timer = setTimeout(check, 6000);
+    }
+    timer = setTimeout(check, 4000);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [receipt]);
   const isLogin = mode === 'login';
   const heading =
     mode === 'login'
@@ -30,7 +69,7 @@ export default function AuthForm({
     mode === 'login'
       ? 'Pick up where your team left off.'
       : mode === 'signup'
-        ? 'One workspace for every customer conversation.'
+        ? 'Use the email invited by Callwell or your manager.'
         : mode === 'forgot'
           ? 'We’ll email you a secure link to reset your password.'
           : 'Use at least 8 characters for your new password.';
@@ -38,7 +77,21 @@ export default function AuthForm({
     <div className="auth-form-wrap">
       <h1>{heading}</h1>
       <p className="auth-intro">{intro}</p>
+      {receipt && (
+        <section role="status">
+          <p className="auth-message success">{result}</p>
+          <p>Keep this tab open for up to 10 minutes. Open the email on either device to sign in on both. Only do this on a device you trust.</p>
+          <button type="button" className="auth-submit" disabled={pending}
+            onClick={() => {
+              formRef.current?.reset();
+              setReceipt('');
+              setResult('Automatic sign-in stopped. Your confirmation email still works.');
+            }}>Stop waiting</button>
+        </section>
+      )}
       <form
+        ref={formRef}
+        style={receipt ? { display: 'none' } : undefined}
         onSubmit={(event) => {
           event.preventDefault();
           const form = new FormData(event.currentTarget);
@@ -58,6 +111,8 @@ export default function AuthForm({
             } else if (response && 'success' in response) {
               setIsError(false);
               setResult(response.success);
+              if ('receipt' in response && typeof response.receipt === 'string')
+                setReceipt(response.receipt);
             }
           });
         }}
@@ -141,7 +196,7 @@ export default function AuthForm({
       <div className="auth-switch">
         {mode === 'login' ? (
           <>
-            New to Callwell? <Link href="/signup">Create an account</Link>
+            Invited to Callwell? <Link href="/signup">Create an account</Link>
           </>
         ) : mode === 'signup' ? (
           <>

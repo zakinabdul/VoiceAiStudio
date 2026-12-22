@@ -51,7 +51,7 @@ export function Team({ data }: { data: SectionData }) {
         <>
           <h3>Invite a new user</h3>
           <p>
-            Add the invitation first. New team members must sign up with the
+            We’ll email signup instructions. New team members must sign up with the
             exact invited email address. Existing accounts cannot join this way.
           </p>
           <form action={submit}>
@@ -72,7 +72,7 @@ export function Team({ data }: { data: SectionData }) {
               value="invite"
               disabled={busy}
             >
-              Add invitation
+              Send invitation
             </button>
           </form>
           {message && <p role="status">{message}</p>}
@@ -145,7 +145,7 @@ function SignupLink() {
       <p>
         {local
           ? 'This address only works on this device. Configure NEXT_PUBLIC_SIGNUP_URL to share a public link.'
-          : 'Send this link yourself. The invitation stays pending until signup.'}
+          : 'If needed, share this backup link privately. The invitation stays pending until signup.'}
       </p>
       <span role="status">{feedback}</span>
     </div>
