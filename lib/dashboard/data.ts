@@ -1,3 +1,4 @@
+import { countCalls, unanswered } from './call-count';
 import 'server-only';
 import type { Inbox } from './inbox';
 import { workspaceInbox } from './session';
@@ -233,7 +234,9 @@ export async function getDashboardData(range?: string): Promise<DashboardData> {
   const since = from.toISOString();
   const [
     callsResult,
-    totalsResult,
+    answered,
+    missed,
+    customerCount,
     leadsResult,
     followUpsResult,
     agentResult,
@@ -251,19 +254,15 @@ export async function getDashboardData(range?: string): Promise<DashboardData> {
       .lte('start_time', now.toISOString())
       .order('start_time', { ascending: false })
       .limit(1000),
+    countCalls(supabase, businessId, since, now.toISOString(), [
+      'completed',
+      'answered',
+    ]),
+    countCalls(supabase, businessId, since, now.toISOString(), unanswered),
     supabase
-      .from('businesses')
-      .select('answered:calls(count),missed:calls(count),customers(count)')
-      .eq('id', businessId)
-      .neq('answered.provider', 'sarvam_test')
-      .gte('answered.start_time', since)
-      .lte('answered.start_time', now.toISOString())
-      .in('answered.status', ['completed', 'answered'])
-      .neq('missed.provider', 'sarvam_test')
-      .gte('missed.start_time', since)
-      .lte('missed.start_time', now.toISOString())
-      .in('missed.status', ['missed', 'failed', 'no_answer', 'busy'])
-      .single(),
+      .from('customers')
+      .select('id', { count: 'exact', head: true })
+      .eq('business_id', businessId),
     supabase
       .from('leads')
       .select('id, category, summary, status, created_at, customers(name)', {
@@ -293,8 +292,8 @@ export async function getDashboardData(range?: string): Promise<DashboardData> {
   ]);
   if (
     callsResult.error ||
-    totalsResult.error ||
-    !totalsResult.data ||
+    customerCount.error ||
+    customerCount.count === null ||
     leadsResult.error ||
     followUpsResult.error ||
     agentResult.error
@@ -394,9 +393,9 @@ export async function getDashboardData(range?: string): Promise<DashboardData> {
           : 'Staff',
     totals: {
       calls: callsResult.count ?? rawCalls.length,
-      answered: totalsResult.data.answered[0]?.count ?? 0,
-      missed: totalsResult.data.missed[0]?.count ?? 0,
-      customers: totalsResult.data.customers[0]?.count ?? 0,
+      answered,
+      missed,
+      customers: customerCount.count,
       leads: leadsResult.count ?? 0,
       followUps: followUpsResult.count ?? 0,
     },
