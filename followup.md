@@ -336,3 +336,7 @@ See [RESEND.md](RESEND.md). Owner codes are emailed with instructions and can be
 ## 29. Two-device signup
 
 Keep the original form open for ten minutes. A signed status receipt checks confirmation. The signup browser then authenticates with its original form, independently of the email device. See RESEND.md and supabase/templates/confirm-signup.html. Two synthetic browser profiles passed. Hosted template and real email delivery require verification.
+
+## 30. Phase 2 call intake
+
+See [Phase 2 rehearsal](PHASE-2-REHEARSAL.md) for release order and recovery commands. Local migration 202612230001_call_intake.sql must accompany this release. Signed, scoped receipts support retries and late details. One transaction handles CRM writes. Staff see summaries and tasks. Owners and admins can also read transcripts and recordings. The local synthetic checks used PostgreSQL 16, mocked HTTP delivery and a mobile browser preview with fixture responses. Hosted Supabase, Vercel and live Sarvam delivery still need release verification.

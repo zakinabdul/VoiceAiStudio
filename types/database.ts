@@ -3,6 +3,7 @@ export type BusinessRole = 'owner' | 'admin' | 'staff';
 export type CallDirection = 'incoming' | 'outgoing';
 
 export type CallStatus =
+  | 'unknown'
   | 'completed'
   | 'answered'
   | 'missed'
@@ -265,7 +266,7 @@ export interface NormalizedCallEvent {
   summary: string | null;
   category: LeadCategory | null;
   intent: string | null;
-  outcome: CallOutcome;
+  outcome: CallOutcome | null;
   follow_up_required: boolean;
   extracted_requirements: Record<string, unknown> | null;
   transcript: InteractionTurn[] | null;

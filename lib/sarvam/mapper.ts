@@ -77,8 +77,10 @@ function detectLanguage(
   ]);
   if (explicit) {
     const lower = explicit.toLowerCase();
-    if (lower.includes('ml') || lower.includes('malayalam')) return 'Malayalam';
-    if (lower.includes('en') || lower.includes('english')) return 'English';
+    if (/^ml($|[-_])/.test(lower) || lower.includes('malayalam'))
+      return 'Malayalam';
+    if (/^en($|[-_])/.test(lower) || lower.includes('english'))
+      return 'English';
     return explicit;
   }
 
@@ -95,10 +97,10 @@ function detectLanguage(
     );
     if (hasMalayalam && hasEnglishUser) return 'Malayalam & English';
     if (hasMalayalam) return 'Malayalam';
-    return 'English';
+    if (hasEnglishUser) return 'English';
   }
 
-  return 'English';
+  return 'Unknown';
 }
 
 function normalizeCategory(raw: string | null): LeadCategory | null {
@@ -121,7 +123,8 @@ function normalizeCategory(raw: string | null): LeadCategory | null {
   ) {
     return 'pricing_enquiry';
   }
-  if (slug.includes('install')) return 'installation_enquiry';
+  if (slug.includes('site_visit') || slug.includes('install'))
+    return 'installation_enquiry';
   if (slug.includes('product')) return 'product_enquiry';
   if (slug.includes('service')) return 'service_enquiry';
   if (
@@ -139,7 +142,7 @@ function normalizeOutcome(
   status: CallStatus,
   category: LeadCategory | null,
   followUpFlag: boolean | null,
-): CallOutcome {
+): CallOutcome | null {
   if (raw) {
     const slug = raw.toLowerCase().replace(/[\s-]+/g, '_');
     if (VALID_OUTCOMES.includes(slug as CallOutcome)) {
@@ -156,8 +159,9 @@ function normalizeOutcome(
   }
   if (followUpFlag === true) return 'follow_up_required';
   if (category === 'appointment_request') return 'appointment_requested';
+  if (raw === 'confirmed') return 'successfully_handled';
   if (category) return 'enquiry_received';
-  return 'successfully_handled';
+  return null;
 }
 
 function extractRequirements(
@@ -252,7 +256,12 @@ export function normalizeSarvamWebhookPayload(rawPayload: unknown):
       : null);
 
   const hasRequest =
-    !!pickString(varSources.slice(0, 2), ['follow_up_at', 'callback_at']) ||
+    dentalOutcome === 'callback_requested' ||
+    dentalOutcome === 'appointment_requested' ||
+    pickBoolean(varSources.slice(0, 2), ['callback_requested']) === true ||
+    /site[ _-]visit/i.test(intent || rawCategory || '') ||
+    (explicitFollowUp !== false &&
+      !!pickString(varSources.slice(0, 2), ['follow_up_at', 'callback_at'])) ||
     ['human_assistance_required', 'appointment_requested'].some(
       (key) => pickBoolean(varSources.slice(0, 2), [key]) === true,
     );
@@ -268,7 +277,11 @@ export function normalizeSarvamWebhookPayload(rawPayload: unknown):
     const status: CallStatus =
       duration > 0 || (transcript && transcript.length > 0)
         ? 'completed'
-        : 'missed';
+        : rawPayload &&
+            typeof rawPayload === 'object' &&
+            'duration' in rawPayload
+          ? 'missed'
+          : 'unknown';
     const outcome = normalizeOutcome(
       rawOutcome,
       status,
@@ -276,11 +289,11 @@ export function normalizeSarvamWebhookPayload(rawPayload: unknown):
       explicitFollowUp,
     );
     const followUpRequired =
-      explicitFollowUp ??
-      (hasRequest ||
-        outcome === 'follow_up_required' ||
-        outcome === 'appointment_requested' ||
-        status === 'missed');
+      hasRequest ||
+      (explicitFollowUp ??
+        (outcome === 'follow_up_required' ||
+          outcome === 'appointment_requested' ||
+          status === 'missed'));
 
     return {
       ok: true,
@@ -329,13 +342,13 @@ export function normalizeSarvamWebhookPayload(rawPayload: unknown):
     explicitFollowUp,
   );
   const followUpRequired =
-    explicitFollowUp ??
-    (hasRequest ||
-      outcome === 'follow_up_required' ||
-      outcome === 'appointment_requested' ||
-      status === 'no_answer' ||
-      status === 'failed' ||
-      status === 'busy');
+    hasRequest ||
+    (explicitFollowUp ??
+      (outcome === 'follow_up_required' ||
+        outcome === 'appointment_requested' ||
+        status === 'no_answer' ||
+        status === 'failed' ||
+        status === 'busy'));
 
   return {
     ok: true,

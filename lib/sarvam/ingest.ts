@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { normalizePhoneNumber } from '@/lib/utils/format';
 import { validBinding } from '@/lib/pilot/setup';
 import { sendAnalysis } from '@/lib/n8n/analysis';
 import { planCall } from './decisions';
@@ -23,6 +25,7 @@ export interface IngestResult {
 }
 
 export async function ingestSarvamWebhook(params: {
+  recoveryKey?: string;
   rawPayload: unknown;
   headersObj: Record<string, string>;
   signatureVerified: boolean;
@@ -75,90 +78,13 @@ export async function ingestSarvamWebhook(params: {
       mode: params.mode,
       message: 'Call storage unavailable',
     };
-  // 1. Idempotency check against webhook_events
-  const { data: existingEvent } = await admin
-    .from('webhook_events')
-    .select('id, processing_status, business_id')
-    .eq('provider', 'sarvam')
-    .eq('event_id', eventId)
-    .neq('processing_status', 'failed')
-    .maybeSingle();
-
-  if (existingEvent) {
-    return {
-      ok: true,
-      statusCode: 200,
-      mode: params.mode,
-      duplicate: true,
-      eventId,
-      businessId: existingEvent.business_id,
-      normalized,
-      message: `Duplicate webhook event ${eventId} ignored safely.`,
-    };
-  }
-
-  // 2. Insert raw event record first for audit/troubleshooting
-  const { data: webhookRow, error: webhookInsertError } = await admin
-    .from('webhook_events')
-    .insert({
-      provider: 'sarvam',
-      event_id: eventId,
-      event_type: normalized.provider_event_type,
-      payload: params.rawPayload as Record<string, unknown>,
-      headers: params.headersObj,
-      signature_verified: params.signatureVerified,
-      processing_status: 'received',
-    })
-    .select('id')
-    .single();
-
-  if (webhookInsertError) {
-    // Handle race condition duplicate unique constraint (23505)
-    if (webhookInsertError.code === '23505') {
-      return {
-        ok: true,
-        statusCode: 200,
-        mode: params.mode,
-        duplicate: true,
-        eventId,
-        normalized,
-        message: `Duplicate webhook event ${eventId} detected by unique index.`,
-      };
-    }
-    return {
-      ok: false,
-      statusCode: 500,
-      mode: params.mode,
-      eventId,
-      message: `Failed to log webhook event: ${webhookInsertError.message}`,
-    };
-  }
-
-  const webhookEventRowId = webhookRow.id;
-
-  const markFailed = async (
-    errorMessage: string,
-    statusCode = 422,
-  ): Promise<IngestResult> => {
-    await admin
-      .from('webhook_events')
-      .update({
-        processing_status: 'failed',
-        error_message: errorMessage,
-        processed_at: new Date().toISOString(),
-      })
-      .eq('id', webhookEventRowId);
-
-    return {
-      ok: false,
-      statusCode,
-      mode: params.mode,
-      eventId,
-      message: errorMessage,
-      normalized,
-    };
-  };
-
+  const reject = (message: string, statusCode = 503): IngestResult => ({
+    ok: false,
+    statusCode,
+    mode: params.mode,
+    message,
+    eventId,
+  });
   try {
     // Only an unambiguous active mapping can route a signed call.
     const { data: agent, error: lookupError } = await admin
@@ -167,7 +93,7 @@ export async function ingestSarvamWebhook(params: {
       .eq('provider', 'sarvam')
       .eq('provider_agent_id', normalized.provider_agent_id)
       .maybeSingle();
-    if (lookupError) return markFailed('Agent lookup failed or ambiguous', 503);
+    if (lookupError) return reject('Agent lookup failed or ambiguous', 503);
     if (
       !agent ||
       agent.status !== 'active' ||
@@ -176,194 +102,118 @@ export async function ingestSarvamWebhook(params: {
         agent.provider_deployment_id &&
         agent.provider_deployment_id !== normalized.provider_deployment_id)
     )
-      return markFailed('No active agent matches this delivery');
+      return reject('No active agent matches this delivery', 422);
     const businessId = agent.business_id;
     const agentId = agent.id;
 
-    // 4. Upsert customer without creating duplicates on (business_id, phone)
-    const nowIso =
-      normalized.end_time ?? normalized.start_time ?? new Date().toISOString();
-    const { data: existingCustomer } = await admin
-      .from('customers')
-      .select('id, name, total_calls')
-      .eq('business_id', businessId)
-      .eq('phone', normalized.customer_phone)
-      .maybeSingle();
+    if (!/^\+[1-9]\d{6,14}$/.test(normalized.customer_phone))
+      return reject('Invalid caller number', 400);
 
-    let customerId: string;
-    if (existingCustomer) {
-      customerId = existingCustomer.id;
-      const { error: customerUpdateError } = await admin
-        .from('customers')
-        .update({
-          name: existingCustomer.name ?? normalized.customer_name,
-          last_interaction_at: nowIso,
-          total_calls: (existingCustomer.total_calls ?? 0) + 1,
-        })
-        .eq('id', customerId);
-      if (customerUpdateError) return markFailed('Customer update failed', 500);
-    } else {
-      const { data: insertedCustomer, error: customerError } = await admin
-        .from('customers')
-        .insert({
-          business_id: businessId,
-          name: normalized.customer_name,
-          phone: normalized.customer_phone,
-          first_interaction_at: nowIso,
-          last_interaction_at: nowIso,
-          total_calls: 1,
-          status: 'active',
-          preferred_channel: 'phone',
-        })
-        .select('id')
-        .single();
-
-      if (customerError || !insertedCustomer) {
-        return await markFailed(
-          `Failed to upsert customer: ${customerError?.message}`,
-          500,
-        );
-      }
-      customerId = insertedCustomer.id;
-    }
-
-    // 5. Insert call record (unique on business_id, provider, provider_call_id)
-    const { data: callRow, error: callError } = await admin
-      .from('calls')
-      .insert({
-        business_id: businessId,
-        agent_id: agentId,
-        provider: 'sarvam',
-        provider_call_id: normalized.provider_call_id,
-        provider_interaction_id: normalized.provider_interaction_id,
-        provider_deployment_id: normalized.provider_deployment_id,
-        provider_campaign_id: normalized.provider_campaign_id,
-        customer_id: customerId,
-        customer_phone: normalized.customer_phone,
-        direction: normalized.direction,
-        language: normalized.language,
-        start_time: normalized.start_time,
-        end_time: normalized.end_time,
-        duration_seconds: normalized.duration_seconds,
-        status: normalized.status,
-        category: normalized.category,
-        intent: normalized.intent,
-        outcome: normalized.outcome,
-        summary: normalized.summary,
-        extracted_requirements: normalized.extracted_requirements,
-        transcript: normalized.transcript,
-        recording_url: normalized.recording_url,
-        follow_up_required: normalized.follow_up_required,
-        raw_metadata: normalized.raw_metadata,
-      })
-      .select('id')
-      .single();
-
-    if (callError || !callRow) {
-      if (callError?.code === '23505') {
-        await admin
-          .from('webhook_events')
-          .update({
-            business_id: businessId,
-            processing_status: 'duplicate',
-            processed_at: new Date().toISOString(),
-          })
-          .eq('id', webhookEventRowId);
-
-        return {
-          ok: true,
-          statusCode: 200,
-          mode: params.mode,
-          duplicate: true,
-          eventId,
-          businessId,
-          customerId,
-          normalized,
-          message: 'Call already recorded for this provider_call_id.',
-        };
-      }
-      return await markFailed(
-        `Failed to insert call: ${callError?.message}`,
-        500,
+    // Each distinct payload can enrich the same call. The raw receipt survives
+    // process termination. Concurrent workers serialize on its row in Postgres.
+    const key = createHash('sha256')
+      .update(
+        JSON.stringify([businessId, agentId, params.rawPayload], (_, value) =>
+          value && typeof value === 'object' && !Array.isArray(value)
+            ? Object.fromEntries(
+                Object.keys(value)
+                  .sort()
+                  .map((k) => [k, value[k]]),
+              )
+            : value,
+        ),
+      )
+      .digest('hex');
+    const delivery = 'sarvam:v2:' + key;
+    if (params.recoveryKey && params.recoveryKey !== delivery)
+      return reject(
+        'Stored delivery no longer matches the active mapping',
+        422,
       );
+    const lookup = () =>
+      admin
+        .from('webhook_events')
+        .select('id,processing_status')
+        .eq('provider', 'sarvam')
+        .eq('business_id', businessId)
+        .eq('event_id', delivery)
+        .neq('processing_status', 'failed')
+        .maybeSingle();
+    const previous = await lookup();
+    if (previous.error) return reject('Receipt lookup failed');
+    let receipt = previous.data;
+    if (!receipt && !params.recoveryKey) {
+      const inserted = await admin
+        .from('webhook_events')
+        .insert({
+          business_id: businessId,
+          provider: 'sarvam',
+          event_id: delivery,
+          event_type: normalized.provider_event_type,
+          payload: params.rawPayload,
+          headers: params.headersObj,
+          signature_verified: true,
+          processing_status: 'received',
+        })
+        .select('id,processing_status')
+        .single();
+      receipt =
+        inserted.error?.code === '23505'
+          ? (await lookup()).data
+          : inserted.data;
     }
-
-    const callId = callRow.id;
-
-    // 6. Auto-create Lead when meaningful enquiry details exist
-    let leadId: string | null = null;
+    if (!receipt) return reject('Receipt unavailable');
+    const duplicate: IngestResult = {
+      ok: true,
+      statusCode: 200,
+      mode: params.mode,
+      eventId,
+      businessId,
+      duplicate: true,
+      message: 'Delivery already processed.',
+    };
+    if (receipt.processing_status === 'processed') return duplicate;
     const plan = planCall(normalized, Date.now());
-    if (plan.createLead) {
-      const leadSummary =
-        normalized.summary ??
-        normalized.intent ??
-        `Voice enquiry received via ${normalized.language} AI receptionist`;
-
-      const { data: leadRow } = await admin
-        .from('leads')
-        .insert({
-          business_id: businessId,
-          customer_id: customerId,
-          call_id: callId,
-          category: normalized.category ?? 'general_enquiry',
-          summary: leadSummary,
-          source: 'ai_voice_call',
-          status: normalized.follow_up_required ? 'follow_up_required' : 'new',
-          priority: plan.priority,
-          next_follow_up_at: normalized.follow_up_required ? plan.due : null,
-        })
-        .select('id')
-        .single();
-
-      if (!leadRow)
-        return markFailed('Lead creation failed after saving the call', 500);
-      leadId = leadRow.id;
-    }
-
-    // 7. Auto-create Follow-up Task when follow_up_required is true
-    let followUpTaskId: string | null = null;
-    if (normalized.follow_up_required) {
-      const callerLabel = normalized.customer_name || normalized.customer_phone;
-      const taskTitle =
-        normalized.status === 'no_answer' || normalized.status === 'missed'
-          ? `Call back ${callerLabel} (unanswered call)`
-          : normalized.category === 'appointment_request'
-            ? `Confirm appointment request for ${callerLabel}`
-            : `Follow up with ${callerLabel}`;
-
-      const { data: taskRow } = await admin
-        .from('follow_up_tasks')
-        .insert({
-          business_id: businessId,
-          customer_id: customerId,
-          lead_id: leadId,
-          call_id: callId,
-          title: taskTitle,
-          description: plan.description,
-          due_date: plan.due,
-          priority: plan.priority,
-          status: 'pending',
-          notification_channel: 'dashboard',
-        })
-        .select('id')
-        .single();
-
-      if (!taskRow)
-        return markFailed('Task creation failed after saving the call', 500);
-      followUpTaskId = taskRow.id;
-    }
-
-    // 8. Mark webhook processed
-    const { error: completionError } = await admin
-      .from('webhook_events')
-      .update({
+    const caller = normalized.customer_name || normalized.customer_phone;
+    const title = ['missed', 'no_answer', 'busy', 'failed'].includes(
+      normalized.status,
+    )
+      ? 'Call back ' + caller + ' (unanswered call)'
+      : normalized.category === 'appointment_request'
+        ? 'Review appointment request for ' + caller
+        : 'Follow up with ' + caller;
+    const { data, error } = await admin.rpc('commit_sarvam_call', {
+      p_receipt: receipt.id,
+      p_agent: agentId,
+      p_business: businessId,
+      p_call: {
+        ...normalized,
         business_id: businessId,
-        processing_status: 'processed',
-        processed_at: new Date().toISOString(),
-      })
-      .eq('id', webhookEventRowId);
-
-    if (completionError) return markFailed('Could not finalize webhook', 500);
+        agent_phone: normalized.agent_phone
+          ? normalizePhoneNumber(normalized.agent_phone)
+          : null,
+      },
+      p_plan: { ...plan, title },
+    });
+    if (error || !data) {
+      await admin
+        .from('webhook_events')
+        .update({
+          error_message:
+            'Call transaction failed: ' + (error?.code || 'unavailable'),
+        })
+        .eq('id', receipt.id)
+        .eq('processing_status', 'received');
+      return reject('Call transaction unavailable. Retry delivery.');
+    }
+    if (data.duplicate) return duplicate;
+    const {
+      call_id: callId,
+      customer_id: customerId,
+      lead_id: leadId,
+      follow_up_task_id: followUpTaskId,
+    } = data;
+    // Optional automation cannot undo a committed receipt.
     const ids = {
       business_id: businessId,
       call_id: callId,
@@ -372,31 +222,29 @@ export async function ingestSarvamWebhook(params: {
       follow_up_task_id: followUpTaskId,
     };
     const sent =
-      params.mode === 'live_verified' &&
-      normalized.status === 'completed' &&
-      (await sendAnalysis(businessId, callId).catch(() => {
-        console.warn('Analysis unavailable', eventId);
-        return false;
-      }));
-    const deliveries = await Promise.all([
-      sent
-        ? { dispatched: true }
-        : dispatchN8nWorkflowEvent('call.completed', {
-            ...ids,
-            status: normalized.status,
-          }),
-      ...(leadId ? [dispatchN8nWorkflowEvent('lead.created', ids)] : []),
-      ...(followUpTaskId
+      data.analyze &&
+      (await sendAnalysis(businessId, callId).catch(() => false));
+    const deliveries = await Promise.allSettled([
+      ...(data.new_call && !sent
+        ? [
+            dispatchN8nWorkflowEvent('call.completed', {
+              ...ids,
+              status: data.status,
+            }),
+          ]
+        : []),
+      ...(data.new_lead ? [dispatchN8nWorkflowEvent('lead.created', ids)] : []),
+      ...(data.new_task
         ? [dispatchN8nWorkflowEvent('follow_up.created', ids)]
         : []),
     ]);
     if (
       process.env.N8N_ENABLED === 'true' &&
-      process.env.N8N_WEBHOOK_URL &&
-      deliveries.some((item) => !item.dispatched)
+      deliveries.some(
+        (result) => result.status === 'rejected' || !result.value.dispatched,
+      )
     )
       console.warn('Automation delivery incomplete', eventId);
-
     return {
       ok: true,
       statusCode: 200,
@@ -408,14 +256,9 @@ export async function ingestSarvamWebhook(params: {
       leadId,
       followUpTaskId,
       normalized,
-      message: 'Sarvam call webhook processed successfully.',
+      message: 'Sarvam call recorded.',
     };
-  } catch (error) {
-    return await markFailed(
-      error instanceof Error
-        ? error.message
-        : 'Unexpected webhook ingestion error',
-      500,
-    );
+  } catch {
+    return reject('Storage unavailable. Retry delivery.');
   }
 }

@@ -23,9 +23,11 @@ export type CallDetail = {
   category: string | null;
   outcome: string | null;
   summary: string | null;
+  intent: string | null;
+  canReadTranscript: boolean;
+  tasks: { id: string; title: string; status: string }[];
   transcript:
-    | { role: string; en_text?: string; indic_text?: string | null }[]
-    | null;
+    { role: string; en_text?: string; indic_text?: string | null }[] | null;
   recordingUrl: string | null;
   followUpRequired: boolean;
   lead: {
@@ -50,15 +52,32 @@ export async function getCallDetail(id: string): Promise<CallDetail | null> {
     .limit(1)
     .maybeSingle();
   if (!membership) return null;
-  const { data: call, error } = await supabase
+  const { data: row, error } = await supabase
     .from('calls')
     .select(
-      'id, provider,extracted_requirements,raw_metadata, customer_phone, customer_id, direction, language, start_time, end_time, duration_seconds, status, category, outcome, summary, transcript, recording_url, follow_up_required, customers(name), leads(id, category, summary, status)',
+      'id, provider, intent, follow_up_tasks(id,title,status), customer_phone, customer_id, direction, language, start_time, end_time, duration_seconds, status, category, outcome, summary, follow_up_required, customers(name), leads(id, category, summary, status)',
     )
     .eq('business_id', membership.business_id)
     .eq('id', id)
     .maybeSingle();
-  if (error || !call) return null;
+  if (error || !row) return null;
+  const canReadTranscript = ['owner', 'admin'].includes(membership.role);
+  const details = canReadTranscript
+    ? await supabase
+        .rpc('call_private_details', {
+          p_business: membership.business_id,
+          p_id: id,
+        })
+        .maybeSingle()
+    : null;
+  if (details?.error) throw Error('Private call details unavailable');
+  const privateFields = details?.data as {
+    transcript?: unknown[];
+    raw_metadata?: Record<string, unknown>;
+    extracted_requirements?: Record<string, unknown>;
+    recording_url?: string;
+  } | null;
+  const call = { ...row, ...privateFields };
   const customerRelation = Array.isArray(call.customers)
     ? call.customers[0]
     : call.customers;
@@ -117,6 +136,9 @@ export async function getCallDetail(id: string): Promise<CallDetail | null> {
         ? call.extracted_requirements.call_outcome
         : call.outcome,
     summary: call.summary,
+    intent: call.intent,
+    canReadTranscript,
+    tasks: row.follow_up_tasks ?? [],
     transcript,
     recordingUrl,
     followUpRequired: call.follow_up_required,

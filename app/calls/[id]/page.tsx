@@ -1,3 +1,4 @@
+import { io } from 'next/cache';
 import { AnalysisPanel } from '@/components/dashboard/analysis';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
@@ -28,6 +29,7 @@ export default function CallDetailsPage({
 }
 
 async function CallDetails({ params }: { params: Promise<{ id: string }> }) {
+  await io();
   const { id } = await params;
   const call = await getCallDetail(id);
   if (!call) notFound();
@@ -87,18 +89,20 @@ async function CallDetails({ params }: { params: Promise<{ id: string }> }) {
                 Create lead
               </Link>
             )}
-            <Link
-              href={
-                '/follow-ups?create=1&call=' +
-                call.id +
-                '&customer=' +
-                (call.customerId || '') +
-                '&lead=' +
-                (call.lead?.id || '')
-              }
-            >
-              Schedule follow-up
-            </Link>
+            {!call.tasks.length && (
+              <Link
+                href={
+                  '/follow-ups?create=1&call=' +
+                  call.id +
+                  '&customer=' +
+                  (call.customerId || '') +
+                  '&lead=' +
+                  (call.lead?.id || '')
+                }
+              >
+                Schedule follow-up
+              </Link>
+            )}
           </nav>
         )}
         <div className="detail-facts">
@@ -130,12 +134,29 @@ async function CallDetails({ params }: { params: Promise<{ id: string }> }) {
             {call.summary || 'No summary was provided for this call.'}
           </p>
           <div className="detail-tags">
+            <span>
+              Intent · {call.intent?.replaceAll('_', ' ') || 'Unknown'}
+            </span>
             {call.slot && <span>Requested slot · {call.slot}</span>}
             {call.category && <span>{call.category.replaceAll('_', ' ')}</span>}
-            {call.outcome && <span>{call.outcome.replaceAll('_', ' ')}</span>}
-            {call.followUpRequired && <span>Follow-up required</span>}
+            <span>
+              Outcome · {call.outcome?.replaceAll('_', ' ') || 'Unknown'}
+            </span>
+            {call.followUpRequired &&
+              !call.tasks.length &&
+              call.outcome !== 'follow_up_required' && (
+                <span>Follow-up required</span>
+              )}
           </div>
         </section>
+        {call.tasks.map((task) => (
+          <section key={task.id} className="panel detail-panel">
+            <h2>Follow-up · {task.status}</h2>
+            <Link className="back-link" href={'/follow-ups?record=' + task.id}>
+              {task.title}
+            </Link>
+          </section>
+        ))}
         {call.job && (
           <AnalysisPanel
             job={call.job}
@@ -172,7 +193,9 @@ async function CallDetails({ params }: { params: Promise<{ id: string }> }) {
               <p>Conversation text supplied with this call</p>
             </div>
           </div>
-          {call.transcript?.length ? (
+          {!call.canReadTranscript ? (
+            <p>Only the owner and admins can view the transcript.</p>
+          ) : call.transcript?.length ? (
             <div className="transcript-list">
               {call.transcript.map((turn, index) => (
                 <article className={`transcript-turn ${turn.role}`} key={index}>

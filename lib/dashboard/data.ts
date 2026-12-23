@@ -310,8 +310,8 @@ export async function getDashboardData(range?: string): Promise<DashboardData> {
     duration: call.duration_seconds,
     status: call.status,
     language: call.language,
-    category: call.category || 'General enquiry',
-    outcome: call.outcome || '—',
+    category: call.category || 'Unknown',
+    outcome: call.outcome || 'Unknown',
   }));
   const leads = (leadsResult.data ?? []).map((lead) => ({
     id: lead.id,
