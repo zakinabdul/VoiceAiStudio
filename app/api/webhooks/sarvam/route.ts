@@ -4,20 +4,25 @@ import { ingestSarvamWebhook } from '@/lib/sarvam/ingest';
 import { verifySarvamWebhookSignature } from '@/lib/sarvam/signature';
 
 export async function POST(request: NextRequest) {
-  const rawBody = await request.text();
-  if (!rawBody) {
+  const reader = request.body?.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  if (reader) {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > 1024 * 1024) {
+        await reader.cancel();
+        return NextResponse.json({ ok: false, error: 'Payload too large' }, { status: 413 });
+      }
+      chunks.push(value);
+    }
+  }
+  const rawBody = Buffer.concat(chunks);
+  if (!rawBody.length) {
     return NextResponse.json(
       { ok: false, error: 'Empty request body.' },
-      { status: 400 },
-    );
-  }
-
-  let parsedBody: unknown;
-  try {
-    parsedBody = JSON.parse(rawBody);
-  } catch {
-    return NextResponse.json(
-      { ok: false, error: 'Request body must be valid JSON.' },
       { status: 400 },
     );
   }
@@ -42,6 +47,16 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(
       { ok: false, error: verification.reason },
       { status: 401 },
+    );
+  }
+
+  let parsedBody: unknown;
+  try {
+    parsedBody = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(rawBody));
+  } catch {
+    return NextResponse.json(
+      { ok: false, error: 'Request body must be valid JSON.' },
+      { status: 400 },
     );
   }
 

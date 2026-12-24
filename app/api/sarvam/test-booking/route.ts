@@ -13,7 +13,7 @@ const input = z.discriminatedUnion('action', [
     action: z.literal('callback'),
     caller: z.enum(['A', 'B']),
     reason: z.enum(['medical', 'callback']),
-    interaction_id: z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/),
+    interaction_id: z.string().regex(/^[a-zA-Z0-9_:/.-]{1,200}$/),
   }),
   z.strictObject({
     action: z.literal('book'),

@@ -247,6 +247,7 @@ export function normalizeSarvamWebhookPayload(rawPayload: unknown):
     ]) ??
     ([
       'callback_requested',
+      'busy_callback',
       'rescheduled',
       'cancelled',
       'wrong_person',
@@ -257,6 +258,7 @@ export function normalizeSarvamWebhookPayload(rawPayload: unknown):
 
   const hasRequest =
     dentalOutcome === 'callback_requested' ||
+    dentalOutcome === 'busy_callback' ||
     dentalOutcome === 'appointment_requested' ||
     pickBoolean(varSources.slice(0, 2), ['callback_requested']) === true ||
     /site[ _-]visit/i.test(intent || rawCategory || '') ||

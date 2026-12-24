@@ -68,7 +68,15 @@ Deploy the updated code after the migration. Retain the two working tools and th
 - [ ] In Operator check the business cost history and failed analysis list. Compare against the same business only.
 - [ ] At the project root run `bun test`. With Docker running, use `bash scripts/check-call-intake.sh` for the isolated database checks. Confirm the signed synthetic fixtures, duplicate delivery, late updates, tenant isolation, FAQ and solar site-visit cases pass. See [call intake](PHASE-2-REHEARSAL.md). These checks do not send provider requests.
 
-## 7. Supervised provider checks
+## 7. Signed delivery checks
+
+- [ ] Apply [202612240005_signed_delivery_history.sql](supabase/migrations/202612240005_signed_delivery_history.sql) and deploy the matching app version. The history reads existing verified receipts. No new secrets are required.
+- [ ] In Operator open the clinic and inspect **Recent signed Sarvam deliveries**. Check the last 20 incoming or outgoing deliveries. An empty list is expected before the first signed delivery. An awaiting receipt shows its ID for recovery. A processed delivery with a matching call shows the call ID.
+- [ ] In Sarvam Settings → Webhooks check that the stored webhook points to `https://callwell-dev.vercel.app/api/webhooks/sarvam`. For an approved test deployment, choose that saved webhook in the inbound line. An inline URL alone does not provide signed delivery. Keep the webhook signing secret separate from the booking tool secret. See [Sarvam webhook setup](https://docs.sarvam.ai/voice-agents/settings/webhooks).
+- [ ] After an approved delivery, open the corresponding Calls record in the clinic workspace. Check the signed delivery time, customer, summary and follow-up. A duplicate delivery should leave only one call and one task. A signed event alone does not establish a calendar booking.
+- [ ] If the operator sees Awaiting processing, check the mapping and follow the [recovery guide](PHASE-2-REHEARSAL.md). If a processed receipt has no call ID, inspect the agent and deployment mapping. Do not count imported history or a tool response as a signed event.
+
+## 8. Supervised provider checks
 
 These require separate approval and may consume credits. Record the agent version, language, interaction ID, tool result, timestamp and matching Callwell receipt. Use fictitious details and an approved test number only.
 

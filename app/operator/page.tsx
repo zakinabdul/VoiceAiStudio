@@ -42,7 +42,7 @@ async function Overview({
   const selected = (await searchParams).business;
   if (selected) {
     if (!z.uuid().safeParse(selected).success) notFound();
-    const [{ data: record }, { data: company }, costs, failures] = await Promise.all([
+    const [{ data: record }, { data: company }, costs, failures, deliveries] = await Promise.all([
       admin
         .from('pilot_setups')
         .select('*')
@@ -55,8 +55,17 @@ async function Overview({
         .maybeSingle(),
       admin.from('monthly_provider_costs').select('month,amount_inr').eq('business_id', selected).order('month', { ascending: false }).limit(12),
       admin.from('call_analysis').select('call_id,requested_at').eq('business_id', selected).eq('state','failed').order('requested_at',{ascending:false}).limit(20),
+      admin.rpc('signed_delivery_history', { p_business: selected }),
     ]);
     if (!record || !company) notFound();
+    const history: {
+      id: string;
+      event_type: string;
+      received_at: string;
+      processed_at: string | null;
+      processing_status: string;
+      call_id: string | null;
+    }[] | null = Array.isArray(deliveries.data) ? deliveries.data : null;
     return (
       <main className="detail-page">
         <header className="detail-header">
@@ -76,6 +85,27 @@ async function Overview({
             setup={record}
             key={record.business_id + ':' + record.revision}
           />
+          <section className="panel pilot-card">
+            <h2>Recent signed Sarvam deliveries</h2>
+            {history === null ? (
+              <p>Delivery history unavailable. Check the signed delivery migration.</p>
+            ) : !history.length ? (
+              <p>Waiting for the first signed delivery for this workspace.</p>
+            ) : (
+              <ul>
+                {history.map(event => (
+                  <li key={event.id}>
+                    <strong>{event.event_type === 'inbound_call' ? 'Incoming call' : event.event_type === 'outbound_attempt' ? 'Outgoing attempt' : event.event_type}</strong>
+                    {' · '}{istInput(event.received_at).replace('T', ' ')} IST
+                    <p>{event.processing_status === 'received' ? 'Awaiting processing' : event.processing_status}
+                      {event.processed_at && ' · ' + istInput(event.processed_at).replace('T', ' ') + ' IST'}
+                    </p>
+                    {event.call_id ? <p>Call ID {event.call_id}</p> : <p>Receipt ID {event.id}</p>}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
           <ProviderCosts business={selected} month={istInput(new Date().toISOString()).slice(0,7)} costs={costs.error ? null : costs.data} />
           <section className="panel pilot-card"><h2>Failed call analyses</h2>
             {failures.error ? <p>Analysis history unavailable.</p> : failures.data?.length ? <ul>{failures.data.map(job =>
@@ -124,6 +154,7 @@ async function Overview({
         admin
           .from('webhook_events')
           .select('processed_at')
+          .eq('provider', 'sarvam')
           .eq('business_id', business.id)
           .eq('signature_verified', true)
           .eq('processing_status', 'processed')

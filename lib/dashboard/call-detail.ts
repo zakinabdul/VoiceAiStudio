@@ -5,6 +5,7 @@ import { rehearsalPrefix } from '@/lib/booking/rehearsal';
 import { createClient } from '@/lib/supabase/server';
 
 export type CallDetail = {
+  signedAt: string | null;
   job: Awaited<ReturnType<typeof readJob>>;
   business: string;
   owner: boolean;
@@ -72,6 +73,11 @@ export async function getCallDetail(id: string): Promise<CallDetail | null> {
     .maybeSingle();
   if (error || !row) return null;
   const canReadTranscript = ['owner', 'admin'].includes(membership.role);
+  const signed = row.provider === 'sarvam'
+    ? await supabase.rpc('signed_delivery_history', {
+        p_business: membership.business_id, p_call: row.id,
+      }).limit(1).maybeSingle<{processed_at: string}>()
+    : null;
   const details = canReadTranscript
     ? await supabase
         .rpc('call_private_details', {
@@ -152,6 +158,7 @@ export async function getCallDetail(id: string): Promise<CallDetail | null> {
           cancelled: 'cancelled' in settings && settings.cancelled === true,
         }
       : null,
+    signedAt: signed?.data?.processed_at ?? null,
     business: membership.business_id,
     owner: membership.role === 'owner',
     job:

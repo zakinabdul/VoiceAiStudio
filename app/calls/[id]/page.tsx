@@ -69,6 +69,13 @@ async function CallDetails({ params }: { params: Promise<{ id: string }> }) {
           call.followUpRequired ? <ReminderReview attempt={call.id} /> : <p>Test review completed.</p>
         )}
         {call.reminderBooking && <ReminderRehearsal booking={call.id} {...call.reminderBooking} />}
+        {call.signedAt && (
+          <p className="demo-notice">
+            Signed Sarvam delivery processed · {new Date(call.signedAt).toLocaleString('en-IN', {
+              timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short',
+            })} IST
+          </p>
+        )}
         <div className="detail-title">
           <div>
             <p className="greeting">
