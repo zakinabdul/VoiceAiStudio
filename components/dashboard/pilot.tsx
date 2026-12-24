@@ -1,7 +1,7 @@
 'use client';
 import { useActionState, useState } from 'react';
 import { useFormStatus } from 'react-dom';
-import { changePilot } from '@/app/operator/actions';
+import { changePilot, previewCalendar, recordProviderCost } from '@/app/operator/actions';
 import type { PilotSetup, SetupFields } from '@/lib/pilot/setup';
 
 function Submit({ children }: { children: React.ReactNode }) {
@@ -169,10 +169,7 @@ function Invite({ setup }: { setup: PilotSetup }) {
                 Copy invitation code
               </button>
               <span role="status">{feedback}</span>
-              <p>
-                Do not share codes
-                in public channels.
-              </p>
+              <p>Do not share codes in public channels.</p>
               <Change action="revoke" setup={setup}>
                 <Submit>Revoke invitation</Submit>
               </Change>
@@ -180,6 +177,27 @@ function Invite({ setup }: { setup: PilotSetup }) {
           )}
         </>
       )}
+    </section>
+  );
+}
+function CalendarCheck({ business }: { business: string }) {
+  const [message, action] = useActionState(previewCalendar, '');
+  return (
+    <section className="panel pilot-card">
+      <h2>Google Calendar</h2>
+      <p>
+        Check a 30-minute window on the saved calendar. This checks conflicts
+        only. Clinic hours and staff approval still apply.
+      </p>
+      <form action={action}>
+        <input type="hidden" name="business" value={business} />
+        <label>
+          Start time · IST
+          <input type="datetime-local" name="time" required />
+        </label>
+        <Submit>Check availability</Submit>
+        <span role="status">{message}</span>
+      </form>
     </section>
   );
 }
@@ -234,6 +252,7 @@ export function Pilot({ setup: s }: { setup: PilotSetup }) {
       </section>
       <div className="pilot-side">
         <Invite setup={s} />
+        <CalendarCheck business={s.business_id} />
         <section className="panel pilot-card">
           <h2>Readiness · {s.state}</h2>
           <p>
@@ -294,4 +313,22 @@ export function Pilot({ setup: s }: { setup: PilotSetup }) {
       </div>
     </div>
   );
+}
+
+export function ProviderCosts({ business, costs, month }: {
+  business: string; costs: { month: string; amount_inr: number }[] | null; month: string;
+}) {
+  const [message, submit] = useActionState(recordProviderCost, '');
+  return <section className="panel pilot-card">
+    <h2>Monthly provider costs</h2>
+    <p>Enter the total from the provider invoice for this business. Saving updates the total for that month.</p>
+    <form action={submit}><input type="hidden" name="business" value={business} />
+      <label>Invoice month<input type="month" name="month" defaultValue={month} required /></label>
+      <label>Actual cost (INR)<input type="number" step="0.01" min="0" name="amount" required /></label>
+      <Submit>Save cost</Submit><span role="status">{message}</span>
+    </form>
+    {costs === null ? <p>Cost history unavailable.</p> : costs.length ? <ul>{costs.map(row =>
+      <li key={row.month}>{row.month.slice(0,7)} · ₹{row.amount_inr}</li>
+    )}</ul> : <p>No invoices recorded.</p>}
+  </section>;
 }

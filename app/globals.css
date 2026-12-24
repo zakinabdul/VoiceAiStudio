@@ -441,3 +441,8 @@ button:disabled{cursor:default}
 .pilot-card button {justify-self:start}
 .pilot-card [role=status]:empty {display:none}
 @media(max-width:860px){.pilot-columns,.pilot-grid {grid-template-columns:minmax(0,1fr)}}
+
+.booking-rehearsal summary {cursor:pointer;font-weight:600;color:#4338a6}
+.booking-rehearsal[open] summary,.booking-rehearsal p {margin-bottom:12px}
+.booking-rehearsal select {min-width:0;width:100%;padding:10px 12px;border:1px solid #d3dbe3;border-radius:9px;background:white;color:inherit;font:inherit}
+.booking-rehearsal a {color:#5141c1;font-weight:600;text-decoration:underline}

@@ -53,7 +53,7 @@ async function SectionContent({ params, searchParams }: Props) {
   const data = await getSectionData(section, batch, testsOnly, query);
   if (data && testsOnly) {
     data.title = 'Test calls';
-    data.description = 'Calls imported from Sarvam Test Agent.';
+    data.description = 'Booking simulations and imported Sarvam test calls. These are excluded from live call totals.';
   }
   if (!data) notFound();
   return (

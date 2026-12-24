@@ -1,6 +1,7 @@
 import { io } from 'next/cache';
 import { AnalysisPanel } from '@/components/dashboard/analysis';
 import Link from 'next/link';
+import { ReminderRehearsal, ReminderReview } from '@/components/dashboard/reminder-rehearsal';
 import { notFound } from 'next/navigation';
 import { Suspense } from 'react';
 import {
@@ -50,9 +51,24 @@ async function CallDetails({ params }: { params: Promise<{ id: string }> }) {
           <ArrowLeft size={15} />
           Call history
         </Link>
-        <span>{call.test ? 'Sarvam Test Agent' : 'Call record'}</span>
+        <span>
+          {call.simulation
+            ? 'Simulation'
+            : call.test
+              ? 'Sarvam Test Agent'
+              : 'Call record'}
+        </span>
       </header>
       <div className="detail-content">
+        {call.simulation && (
+          <p className="demo-notice">
+            Fictional call recorded for rehearsal.
+          </p>
+        )}
+        {call.simulation && call.direction === 'outgoing' && call.outcome === 'follow_up_required' && (
+          call.followUpRequired ? <ReminderReview attempt={call.id} /> : <p>Test review completed.</p>
+        )}
+        {call.reminderBooking && <ReminderRehearsal booking={call.id} {...call.reminderBooking} />}
         <div className="detail-title">
           <div>
             <p className="greeting">

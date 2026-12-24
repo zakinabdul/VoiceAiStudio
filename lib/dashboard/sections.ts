@@ -1,5 +1,6 @@
 import { settings as analysisSettings } from '@/lib/n8n/analysis';
 import 'server-only';
+import { demoDate, rehearsalPrefix } from '@/lib/booking/rehearsal';
 import { dailyBrief, type Brief } from './brief';
 
 import {
@@ -19,6 +20,7 @@ import { workspaceSession } from './session';
 export type SectionRecord = Record<string, string | number | null>;
 export type SectionData = {
   brief?: Brief;
+  monthly?: Record<string, string | number> | null;
 
   members?: Member[];
   contacts?: Choice[];
@@ -33,6 +35,7 @@ export type SectionData = {
     summary: string;
     assigned_to: string | null;
   };
+  rehearsalDate?: string;
   diagnostics?: string;
   batch?: number;
   hasMore?: boolean;
@@ -63,7 +66,7 @@ const definitions: Record<
     description: 'Review customer calls handled by your receptionist.',
     table: 'calls',
     select:
-      'id, provider, customer_phone, language, status, category, outcome, duration_seconds, start_time',
+      'id, provider, provider_call_id, customer_phone, language, status, category, outcome, duration_seconds, start_time',
     columns: [
       'Customer phone',
       'Source',
@@ -307,7 +310,11 @@ function mapRow(section: string, row: Record<string, unknown>): SectionRecord {
       return {
         id: row.id as string,
         Source:
-          row.provider === 'sarvam_test' ? 'Test Agent' : String(row.provider),
+          row.provider === 'sarvam_test'
+            ? String(row.provider_call_id).startsWith(rehearsalPrefix)
+              ? 'Simulation'
+              : 'Test Agent'
+            : String(row.provider),
         'Customer phone': row.customer_phone as string,
         'Date and time': date(row.start_time),
         Duration: `${Math.floor(Number(row.duration_seconds) / 60)}m ${String(Number(row.duration_seconds) % 60).padStart(2, '0')}s`,
@@ -492,6 +499,7 @@ export async function getSectionData(
     pending,
     config,
     brief,
+    monthly,
     events,
   ] = await Promise.all([
     scopedQuery
@@ -537,6 +545,7 @@ export async function getSectionData(
     section === 'analytics'
       ? dailyBrief(supabase, membership.business_id)
       : undefined,
+    section === 'analytics' ? supabase.rpc('monthly_operations', { p_business: membership.business_id }) : null,
     diagnostics
       ? supabase
           .from('webhook_events')
@@ -577,6 +586,8 @@ export async function getSectionData(
     userRole,
     canManageAgents,
   );
+  if (section === 'calls' && testsOnly && canManageAgents)
+    result.rehearsalDate = demoDate(Date.now());
   if (team) {
     if (team.error) throw new Error('Team unavailable');
     result.members = team.data.map((entry) => ({
@@ -645,6 +656,7 @@ export async function getSectionData(
     });
   }
   if (brief) result.brief = brief;
+  if (monthly) result.monthly = monthly.error ? null : monthly.data;
 
   result.batch = batch;
   result.hasMore = (data?.length ?? 0) > 100;

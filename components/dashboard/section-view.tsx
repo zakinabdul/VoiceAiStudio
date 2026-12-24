@@ -25,6 +25,7 @@ import HistoryControls from '@/components/agents/history-controls';
 import { RecordFields } from './record-fields';
 import { DailyBrief } from './brief';
 import { AutomationSettings } from './analysis';
+import { BookingRehearsal } from './booking-rehearsal';
 import { Team } from './team';
 import type { SectionData, SectionRecord } from '@/lib/dashboard/sections';
 
@@ -172,6 +173,7 @@ export default function SectionView({
             <Link href="/calls?source=test">Test calls only</Link>
           </nav>
         )}
+        {data.rehearsalDate && <BookingRehearsal date={data.rehearsalDate} />}
         {section === 'agents' && data.diagnostics && (
           <section className="panel diagnostics">
             <div>
@@ -186,6 +188,14 @@ export default function SectionView({
               <RefreshCw size={15} />
               Refresh
             </button>
+          </section>
+        )}
+        {data.monthly !== undefined && (
+          <section className="panel daily-brief">
+            <h2>Monthly operations</h2>
+            {data.monthly ? <dl>{Object.entries(data.monthly).map(([label, value]) => (
+              <div key={label}><dt>{label}</dt><dd>{value}</dd></div>
+            ))}</dl> : <p>Monthly report unavailable.</p>}
           </section>
         )}
         {data.brief && <DailyBrief brief={data.brief} />}

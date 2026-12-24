@@ -1,5 +1,6 @@
 import { readJob } from '@/lib/n8n/analysis';
 import 'server-only';
+import { rehearsalPrefix } from '@/lib/booking/rehearsal';
 
 import { createClient } from '@/lib/supabase/server';
 
@@ -8,6 +9,8 @@ export type CallDetail = {
   business: string;
   owner: boolean;
   slot: string | null;
+  simulation: boolean;
+  reminderBooking: { date: string; slot: string; consent: boolean; cancelled: boolean; answer: string; verified: boolean } | null;
   test: boolean;
   transcriptText: string | null;
   id: string;
@@ -55,7 +58,7 @@ export async function getCallDetail(id: string): Promise<CallDetail | null> {
   const { data: row, error } = await supabase
     .from('calls')
     .select(
-      'id, provider, intent, follow_up_tasks(id,title,status), customer_phone, customer_id, direction, language, start_time, end_time, duration_seconds, status, category, outcome, summary, follow_up_required, customers(name), leads(id, category, summary, status)',
+      'id, provider, provider_call_id, intent, follow_up_tasks(id,title,status), customer_phone, customer_id, direction, language, start_time, end_time, duration_seconds, status, category, outcome, summary, follow_up_required, customers(name), leads(id, category, summary, status)',
     )
     .eq('business_id', membership.business_id)
     .eq('id', id)
@@ -102,7 +105,19 @@ export async function getCallDetail(id: string): Promise<CallDetail | null> {
       recordingUrl = null;
     }
   }
+  const receipt = canReadTranscript && call.provider === 'sarvam_test'
+    ? /^callwell-rehearsal:(\d{4}-\d{2}-\d{2}):(10:00|11:30|15:00)$/.exec(call.provider_call_id)
+    : null;
+  const config = call.raw_metadata?.reminder_config;
+  const settings = config && typeof config === 'object' ? config : {};
   return {
+    reminderBooking: receipt ? {
+      date: receipt[1], slot: receipt[2],
+      answer: 'answer' in settings && typeof settings.answer === 'string' ? settings.answer : 'no_answer',
+      verified: 'verified' in settings && settings.verified === true,
+      consent: 'consent' in settings && settings.consent === true,
+      cancelled: 'cancelled' in settings && settings.cancelled === true,
+    } : null,
     business: membership.business_id,
     owner: membership.role === 'owner',
     job:
@@ -113,6 +128,9 @@ export async function getCallDetail(id: string): Promise<CallDetail | null> {
       typeof call.extracted_requirements?.preferred_reschedule_slot === 'string'
         ? call.extracted_requirements.preferred_reschedule_slot
         : null,
+    simulation:
+      call.provider === 'sarvam_test' &&
+      String(call.provider_call_id).startsWith(rehearsalPrefix),
     test: call.provider === 'sarvam_test',
     transcriptText:
       typeof call.raw_metadata?.transcript_text === 'string'

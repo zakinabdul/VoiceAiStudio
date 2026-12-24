@@ -1,5 +1,5 @@
 import { operatorAllowed } from '@/lib/pilot/setup';
-import { Pilot, CreatePilot } from '@/components/dashboard/pilot';
+import { Pilot, CreatePilot, ProviderCosts } from '@/components/dashboard/pilot';
 import SignOutButton from '@/components/auth/sign-out-button';
 import { z } from 'zod';
 import { Suspense } from 'react';
@@ -42,7 +42,7 @@ async function Overview({
   const selected = (await searchParams).business;
   if (selected) {
     if (!z.uuid().safeParse(selected).success) notFound();
-    const [{ data: record }, { data: company }] = await Promise.all([
+    const [{ data: record }, { data: company }, costs, failures] = await Promise.all([
       admin
         .from('pilot_setups')
         .select('*')
@@ -53,6 +53,8 @@ async function Overview({
         .select('name,industry')
         .eq('id', selected)
         .maybeSingle(),
+      admin.from('monthly_provider_costs').select('month,amount_inr').eq('business_id', selected).order('month', { ascending: false }).limit(12),
+      admin.from('call_analysis').select('call_id,requested_at').eq('business_id', selected).eq('state','failed').order('requested_at',{ascending:false}).limit(20),
     ]);
     if (!record || !company) notFound();
     return (
@@ -74,6 +76,12 @@ async function Overview({
             setup={record}
             key={record.business_id + ':' + record.revision}
           />
+          <ProviderCosts business={selected} month={istInput(new Date().toISOString()).slice(0,7)} costs={costs.error ? null : costs.data} />
+          <section className="panel pilot-card"><h2>Failed call analyses</h2>
+            {failures.error ? <p>Analysis history unavailable.</p> : failures.data?.length ? <ul>{failures.data.map(job =>
+              <li key={job.call_id}>{istInput(job.requested_at).replace('T',' ')} IST · Call {job.call_id}</li>
+            )}</ul> : <p>No failed analyses.</p>}
+          </section>
         </div>
       </main>
     );
