@@ -10,7 +10,14 @@ export type CallDetail = {
   owner: boolean;
   slot: string | null;
   simulation: boolean;
-  reminderBooking: { date: string; slot: string; consent: boolean; cancelled: boolean; answer: string; verified: boolean } | null;
+  reminderBooking: {
+    date: string;
+    slot: string;
+    consent: boolean;
+    cancelled: boolean;
+    answer: string;
+    verified: boolean;
+  } | null;
   test: boolean;
   transcriptText: string | null;
   id: string;
@@ -105,19 +112,46 @@ export async function getCallDetail(id: string): Promise<CallDetail | null> {
       recordingUrl = null;
     }
   }
-  const receipt = canReadTranscript && call.provider === 'sarvam_test'
-    ? /^callwell-rehearsal:(\d{4}-\d{2}-\d{2}):(10:00|11:30|15:00)$/.exec(call.provider_call_id)
-    : null;
+  const receipt =
+    canReadTranscript && call.provider === 'sarvam_test'
+      ? /^callwell-rehearsal:(\d{4}-\d{2}-\d{2}):(10:00|11:30|15:00)$/.exec(
+          call.provider_call_id,
+        )
+      : null;
+  let appointmentTime = receipt ? { date: receipt[1], slot: receipt[2] } : null;
+  if (
+    canReadTranscript &&
+    call.provider === 'sarvam_test' &&
+    call.provider_call_id.startsWith(rehearsalPrefix + 'calendar:')
+  ) {
+    const { data: appointment } = await supabase
+      .rpc('test_appointments', {
+        p_business: membership.business_id,
+        p_receipt: call.id,
+      })
+      .maybeSingle<{ starts_at: string }>();
+    if (appointment?.starts_at) {
+      const ist = new Date(
+        Date.parse(appointment.starts_at) + 330 * 60000,
+      ).toISOString();
+      appointmentTime = { date: ist.slice(0, 10), slot: ist.slice(11, 16) };
+    }
+  }
   const config = call.raw_metadata?.reminder_config;
   const settings = config && typeof config === 'object' ? config : {};
   return {
-    reminderBooking: receipt ? {
-      date: receipt[1], slot: receipt[2],
-      answer: 'answer' in settings && typeof settings.answer === 'string' ? settings.answer : 'no_answer',
-      verified: 'verified' in settings && settings.verified === true,
-      consent: 'consent' in settings && settings.consent === true,
-      cancelled: 'cancelled' in settings && settings.cancelled === true,
-    } : null,
+    reminderBooking: appointmentTime
+      ? {
+          ...appointmentTime,
+          answer:
+            'answer' in settings && typeof settings.answer === 'string'
+              ? settings.answer
+              : 'no_answer',
+          verified: 'verified' in settings && settings.verified === true,
+          consent: 'consent' in settings && settings.consent === true,
+          cancelled: 'cancelled' in settings && settings.cancelled === true,
+        }
+      : null,
     business: membership.business_id,
     owner: membership.role === 'owner',
     job:

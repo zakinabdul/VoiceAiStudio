@@ -18,6 +18,19 @@ import { isSupabaseAdminConfigured } from '../supabase/config';
 import { workspaceSession } from './session';
 
 export type SectionRecord = Record<string, string | number | null>;
+export type TestAppointment = {
+  booking_id: string;
+  starts_at: string;
+  caller: string;
+  state: string;
+  receipt: string | null;
+  task: string | null;
+  reminder: string | null;
+  reminder_summary: string | null;
+  review_required: boolean;
+  cancelled: boolean;
+  consent: boolean;
+};
 export type SectionData = {
   brief?: Brief;
   monthly?: Record<string, string | number> | null;
@@ -35,6 +48,7 @@ export type SectionData = {
     summary: string;
     assigned_to: string | null;
   };
+  appointments?: TestAppointment[] | null;
   rehearsalDate?: string;
   diagnostics?: string;
   batch?: number;
@@ -500,6 +514,7 @@ export async function getSectionData(
     config,
     brief,
     monthly,
+    appointments,
     events,
   ] = await Promise.all([
     scopedQuery
@@ -546,6 +561,11 @@ export async function getSectionData(
       ? dailyBrief(supabase, membership.business_id)
       : undefined,
     section === 'analytics' ? supabase.rpc('monthly_operations', { p_business: membership.business_id }) : null,
+    section === 'calls' && testsOnly
+      ? supabase.rpc('test_appointments', {
+          p_business: membership.business_id,
+        })
+      : null,
     diagnostics
       ? supabase
           .from('webhook_events')
@@ -655,6 +675,8 @@ export async function getSectionData(
       });
     });
   }
+  if (appointments)
+    result.appointments = appointments.error ? null : appointments.data;
   if (brief) result.brief = brief;
   if (monthly) result.monthly = monthly.error ? null : monthly.data;
 

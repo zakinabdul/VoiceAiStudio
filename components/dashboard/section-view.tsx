@@ -173,7 +173,15 @@ export default function SectionView({
             <Link href="/calls?source=test">Test calls only</Link>
           </nav>
         )}
-        {data.rehearsalDate && <><BookingRehearsal date={data.rehearsalDate} /><CalendarTrial date={data.rehearsalDate} /></>}
+        {data.appointments !== undefined && (
+          <TestAppointments rows={data.appointments} />
+        )}
+        {data.rehearsalDate && (
+          <>
+            <BookingRehearsal date={data.rehearsalDate} />
+            <CalendarTrial date={data.rehearsalDate} />
+          </>
+        )}
         {section === 'agents' && data.diagnostics && (
           <section className="panel diagnostics">
             <div>
@@ -732,5 +740,63 @@ function StatusControl({
         </option>
       ))}
     </select>
+  );
+}
+
+function TestAppointments({ rows }: { rows: SectionData['appointments'] }) {
+  return (
+    <section className="panel pilot-card">
+      <h2>Google test appointments</h2>
+      {rows === null ? (
+        <p>Appointment history unavailable.</p>
+      ) : !rows?.length ? (
+        <p>No test appointments yet.</p>
+      ) : (
+        rows.map((row) => (
+          <article key={row.booking_id} className="pilot-card">
+            <strong>
+              {new Date(row.starts_at).toLocaleString('en-IN', {
+                timeZone: 'Asia/Kolkata',
+                dateStyle: 'medium',
+                timeStyle: 'short',
+              })}{' '}
+              IST · Caller {row.caller}
+            </strong>
+            <p>
+              {row.state === 'confirmed'
+                ? 'Confirmed'
+                : row.task
+                  ? 'Needs staff review'
+                  : 'Checking calendar'}
+            </p>
+            {row.receipt && (
+              <p>
+                {row.cancelled
+                  ? 'Reminder skipped for simulated cancellation'
+                  : row.consent
+                    ? 'Reminder permission saved'
+                    : 'Reminder permission required'}
+              </p>
+            )}
+            {row.reminder_summary && <p>{row.reminder_summary}</p>}
+            <nav className="work-tabs">
+              {row.receipt && (
+                <Link href={'/calls/' + row.receipt}>Booking receipt</Link>
+              )}
+              {row.task && row.state !== 'confirmed' && (
+                <Link href={'/follow-ups?record=' + row.task}>
+                  Review booking
+                </Link>
+              )}
+              {row.reminder && (
+                <Link href={'/calls/' + row.reminder}>
+                  {row.review_required ? 'Review request' : 'Reminder result'}
+                </Link>
+              )}
+            </nav>
+          </article>
+        ))
+      )}
+    </section>
   );
 }
