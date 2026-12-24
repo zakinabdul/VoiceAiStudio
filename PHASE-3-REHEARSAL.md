@@ -48,3 +48,13 @@ After Phase 3, walk through the incoming call and booking. After Phase 4, rehear
 4. As operator open a test business. Enter an invoice month and INR amount. Reload, revise the same month and check that one monthly entry shows the revised total. A recorded zero represents a reconciled zero charge. Open a second business and check its own cost history.
 5. In the operator business page compare failed analysis IDs with the call detail processing status for that workspace. When there are no failures the list should be empty.
 6. Before a paying pilot, verify actual Google booking writes, recovery after calendar timeouts, autonomous reminder scheduling and provider delivery. Obtain explicit approval for each supervised Malayalam and English call.
+
+## Sarvam booking API rehearsal
+
+Use a draft dental test agent. Both API tools send JSON by POST to `/api/sarvam/test-booking` on the HTTPS Callwell deployment. Set the static header `X-Callwell-Booking-Secret` from the server variable `SARVAM_TEST_BOOKING_SECRET`. Keep that value in tool credentials. The deployment needs the same Google service account JSON, test business ID and test calendar ID as the local booking trial.
+
+- **check_test_slots** sends `{"action":"availability"}`. Offer the returned date and slots in Asia/Kolkata. An empty list means there are no available rehearsal slots that day.
+- **book_test_slot** sends `{"action":"book","caller":"A","date":"YYYY-MM-DD","slot":"11:30"}`. Set action and fictional caller as static values. Bind date to the availability result and slot to the caller's explicit selection. The sample date and time are placeholders.
+- Tell the agent to confirm only on `confirmed`. For `busy` or `refresh_availability`, check availability again. For `review`, tell the caller that staff will check. For `processing`, `unknown`, HTTP errors or timeouts, say that confirmation is pending. Never infer a reservation from availability or conversation text.
+
+Rehearse with the tool editor or synthetic HTTP requests before any supervised call. A successful request writes to CallWell Testing and appears under Calls → Test calls. The signed Sarvam post-call webhook remains a separate verification step.
