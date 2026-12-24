@@ -25,7 +25,7 @@ import HistoryControls from '@/components/agents/history-controls';
 import { RecordFields } from './record-fields';
 import { DailyBrief } from './brief';
 import { AutomationSettings } from './analysis';
-import { BookingRehearsal } from './booking-rehearsal';
+import { BookingRehearsal, CalendarTrial } from './booking-rehearsal';
 import { Team } from './team';
 import type { SectionData, SectionRecord } from '@/lib/dashboard/sections';
 
@@ -173,7 +173,7 @@ export default function SectionView({
             <Link href="/calls?source=test">Test calls only</Link>
           </nav>
         )}
-        {data.rehearsalDate && <BookingRehearsal date={data.rehearsalDate} />}
+        {data.rehearsalDate && <><BookingRehearsal date={data.rehearsalDate} /><CalendarTrial date={data.rehearsalDate} /></>}
         {section === 'agents' && data.diagnostics && (
           <section className="panel diagnostics">
             <div>

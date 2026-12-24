@@ -1,4 +1,5 @@
 'use client';
+import { calendarTrial } from '@/app/calendar-trial';
 import Link from 'next/link';
 import { useActionState, useState } from 'react';
 import { runRehearsal } from '@/app/rehearsal-actions';
@@ -74,4 +75,20 @@ export function BookingRehearsal({ date }: { date: string }) {
       </form>
     </details>
   );
+}
+
+export function CalendarTrial({ date }: { date: string }) {
+  const [message, submit, pending] = useActionState(calendarTrial, '');
+  return <details className="panel pilot-card booking-rehearsal">
+    <summary>Book on the Google test calendar</summary>
+    <p>Create a 30-minute fictional appointment on {date} IST.</p>
+    <form action={submit}>
+      <input type="hidden" name="date" value={date} />
+      <label>Fictional caller<select name="caller"><option>A</option><option>B</option></select></label>
+      <label>Appointment time · IST<select name="slot">{times.map(t => <option key={t}>{t}</option>)}</select></label>
+      <label><input type="checkbox" name="timeout" /> Simulate a calendar timeout</label>
+      <button disabled={pending} className="primary-button">Book test appointment</button>
+      <div role="status">{message}</div>
+    </form>
+  </details>;
 }

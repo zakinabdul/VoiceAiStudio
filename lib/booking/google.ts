@@ -18,7 +18,7 @@ const responseSchema = z.object({
 const encode = (v: object) =>
   Buffer.from(JSON.stringify(v)).toString('base64url');
 
-async function accessToken(credentials: string, signal: AbortSignal) {
+async function accessToken(credentials: string, signal: AbortSignal, scope = 'https://www.googleapis.com/auth/calendar.events.freebusy') {
   const { client_email, private_key } = z
     .object({
       client_email: z.email().endsWith('.iam.gserviceaccount.com'),
@@ -34,7 +34,7 @@ async function accessToken(credentials: string, signal: AbortSignal) {
       aud: tokenEndpoint,
       iat: now,
       exp: now + 600,
-      scope: 'https://www.googleapis.com/auth/calendar.events.freebusy',
+      scope,
     });
   const assertion =
     body +
@@ -107,4 +107,33 @@ export function readAvailability(
     if (from < end.getTime() && to > start.getTime()) return 'busy';
   }
   return 'free';
+}
+
+export async function writeTestAppointment(calendar: string, booking: string, start: Date, key: string) {
+  const end = new Date(start.getTime() + 30 * 60000);
+  const token = await accessToken(key, AbortSignal.timeout(7000), 'https://www.googleapis.com/auth/calendar.events');
+  const events = 'https://www.googleapis.com/calendar/v3/calendars/' + encodeURIComponent(calendar) + '/events';
+  const id = booking.replaceAll('-', '');
+  const headers = { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' };
+  async function lookup() {
+    const response = await fetch(events + '/' + id, { headers, cache: 'no-store', signal: AbortSignal.timeout(7000) });
+    if (response.status === 404) return false;
+    if (!response.ok) throw Error('Event lookup failed');
+    const event = await response.json();
+    if (event.id !== id || event.status !== 'confirmed' ||
+        event.extendedProperties?.private?.callwell !== booking ||
+        Date.parse(event.start?.dateTime) !== +start || Date.parse(event.end?.dateTime) !== +end)
+      throw Error('Event needs review');
+    return true;
+  }
+  if (await lookup()) return 'confirmed';
+  if (await checkGoogleWindow(calendar, start, end, key) === 'busy') return 'busy';
+  const response = await fetch(events + '?sendUpdates=none', {
+    method: 'POST', headers, signal: AbortSignal.timeout(7000),
+    body: JSON.stringify({ id, summary: 'Callwell Testing · Fictional appointment',
+      start: { dateTime: start.toISOString() }, end: { dateTime: end.toISOString() },
+      extendedProperties: { private: { callwell: booking } } }),
+  });
+  if ((!response.ok && response.status !== 409) || !(await lookup())) throw Error('Calendar write unverified');
+  return 'confirmed';
 }
