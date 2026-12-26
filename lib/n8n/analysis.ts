@@ -50,6 +50,24 @@ export async function settings(business: string) {
     .maybeSingle();
   return error ? null : { enabled: data?.enabled === true, ready: ready() };
 }
+// The owner dashboard reports the last actual callback without sending a transcript or
+// consuming model credits just to test connectivity.
+export async function dashboardSettings(business: string) {
+  const db = createAdminClient();
+  if (!db) return null;
+  const [config, latest] = await Promise.all([
+    settings(business),
+    db.from('call_analysis')
+      .select('call_id,state,requested_at')
+      .eq('business_id', business)
+      .order('requested_at', { ascending: false })
+      .order('call_id')
+      .limit(1)
+      .maybeSingle(),
+  ]);
+  if (!config) return null;
+  return { ...config, latest: latest.data, historyAvailable: !latest.error };
+}
 export function expired(time: string) {
   return Date.parse(time) < Date.now() - 300000;
 }

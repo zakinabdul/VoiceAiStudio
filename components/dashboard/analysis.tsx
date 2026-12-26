@@ -1,5 +1,6 @@
 'use client';
 import { useActionState, useEffect } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { changeAnalysis } from '@/app/analysis-actions';
 import type { SectionData } from '@/lib/dashboard/sections';
@@ -36,7 +37,17 @@ function Control({
 export function AutomationSettings({
   business,
   config,
+  checkedAt,
 }: NonNullable<SectionData['automation']>) {
+  const router = useRouter();
+  const latest = config?.latest;
+  const timedOut = latest?.state === 'pending' && Date.parse(latest.requested_at) + 300_000 < Date.parse(checkedAt);
+  useEffect(() => {
+    if (latest?.state !== 'pending' || timedOut) return;
+    const timer = window.setTimeout(() => router.refresh(),
+      Math.max(0, Date.parse(latest.requested_at) + 300_001 - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [latest?.state, latest?.requested_at, timedOut, router]);
   return (
     <section className="panel detail-panel cw-analysis">
       <div className="panel-heading">
@@ -58,6 +69,18 @@ export function AutomationSettings({
           Configure the n8n URL and both secrets, then enable n8n on the server.
         </p>
       ) : null}
+      {config && <div aria-live="polite">
+        <strong>Latest workflow run</strong>
+        <p>{!config.historyAvailable ? 'Workflow history unavailable.'
+          : !latest ? 'Awaiting the first eligible call with a transcript.'
+          : latest.state === 'complete' ? 'Analysis received from n8n.'
+          : latest.state === 'failed' ? 'Delivery failed. Check the tunnel and published workflow, then retry from the call.'
+          : timedOut ? 'No result after five minutes. Check the n8n execution and callback, then retry from the call.'
+          : 'Awaiting the n8n callback.'}</p>
+        {latest && <Link href={'/calls/' + latest.call_id}>
+          Open call · Requested {new Date(latest.requested_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} IST
+        </Link>}
+      </div>}
       {config && (config.enabled || config.ready) && (
         <Control
           business={business}

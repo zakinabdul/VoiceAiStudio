@@ -1,4 +1,4 @@
-import { settings as analysisSettings } from '@/lib/n8n/analysis';
+import { dashboardSettings as analysisSettings } from '@/lib/n8n/analysis';
 import 'server-only';
 import { demoDate, rehearsalPrefix } from '@/lib/booking/rehearsal';
 import { dailyBrief, type Brief } from './brief';
@@ -38,6 +38,7 @@ export type SectionData = {
   members?: Member[];
   contacts?: Choice[];
   automation?: {
+    checkedAt: string;
     business: string;
     config: Awaited<ReturnType<typeof analysisSettings>>;
   };
@@ -620,6 +621,7 @@ export async function getSectionData(
   }
   if (pending) {
     result.automation = {
+      checkedAt: new Date().toISOString(),
       business: membership.business_id,
       config,
     };
