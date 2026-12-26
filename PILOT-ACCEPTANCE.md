@@ -84,3 +84,10 @@ These require separate approval and may consume credits. Record the agent versio
 - [ ] Malayalam. Ask for available times or request a staff callback. Check the language, the tool trace and the resulting task. For a full calendar, expect no booking request.
 - [ ] Verify signed post-call delivery separately in the correct workspace. Check the call, customer association, intent, outcome and follow-up. A tool receipt alone is not evidence of webhook delivery. Verify the actual provider callback contract and routing before activation.
 - [ ] Before the first paying clinic, verify a real appointment workflow with clinic hours, appointment duration, patient identity, explicit reminder consent, cancellation handling and a separately approved outbound delivery. The current reminder job writes fictional records only.
+
+## Automatic dashboard updates before phone testing
+
+1. Apply `supabase/migrations/202612260001_workspace_activity.sql` before deploying this version. No new environment variable or Realtime publication is required.
+2. Leave Calls open as staff. In a second session as owner, create a synthetic call using the rehearsal panel. Expect the row to appear on the visible staff page after a change check (every ten seconds) plus network and render time. Keep the second business open separately and verify its records stay isolated.
+3. Leave Follow-ups open as staff. Create a synthetic callback as owner, then complete it as staff. Watch the owner's open queue update. Repeat with the receiving tab in the background, then return to it. Finish editing and move focus out of any form field before checking.
+4. Compare production navigation to Calls, a call detail, Customers and a customer detail on the same device and network. Record five warm navigation times and one cold load separately. Confirm editing, browser back and links to another workspace still behave correctly.

@@ -14,13 +14,16 @@ export const workspaceSession = cache(async () => {
   if (!user) redirect('/login');
   const { data: membership, error } = await supabase
     .from('business_members')
-    .select('business_id,role,businesses(name)')
+    .select('business_id,role,businesses(name,workspace_activity(revision))')
     .eq('user_id', user.id)
     .limit(1)
     .maybeSingle();
   if (error) throw Error('Workspace unavailable');
   if (!membership) redirect('/onboarding');
-  return { user, membership, supabase };
+  const business = Array.isArray(membership.businesses) ? membership.businesses[0] : membership.businesses;
+  const activity = business?.workspace_activity;
+  const revision = (Array.isArray(activity) ? activity[0] : activity)?.revision ?? 0;
+  return { user, membership, supabase, revision };
 });
 export const workspaceInbox = cache(async () => {
   const session = await workspaceSession();

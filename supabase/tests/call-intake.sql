@@ -89,3 +89,28 @@ begin
  assert (select count(d.transcript)=1 from calls c cross join lateral call_private_details(c.business_id,c.id) d);
 end $$;
 reset role;
+
+-- Dashboard change checks disclose only the signed-in workspace's counter.
+set role authenticated;
+set request.jwt.claim.sub='10000000-0000-4000-8000-000000000002';
+do $$
+begin
+ assert (select count(*) = 1 and min(revision) > 0 from workspace_activity);
+ assert not exists(select from workspace_activity where business_id='20000000-0000-4000-8000-000000000002');
+ assert not has_table_privilege('authenticated','workspace_activity','update');
+ assert not has_table_privilege('anon','workspace_activity','select');
+end $$;
+reset role;
+
+begin;
+create temporary table prior_activity as select * from workspace_activity;
+update calls set summary='Synthetic late summary' where business_id='20000000-0000-4000-8000-000000000001';
+set constraints all immediate;
+do $$
+begin
+ assert (select a.revision > p.revision from workspace_activity a join prior_activity p using (business_id)
+         where business_id='20000000-0000-4000-8000-000000000001');
+ assert (select a.revision = p.revision from workspace_activity a join prior_activity p using (business_id)
+         where business_id='20000000-0000-4000-8000-000000000002');
+end $$;
+rollback;

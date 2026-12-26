@@ -15,7 +15,6 @@ import {
   Settings2,
   Plus,
   X,
-  RefreshCw,
 } from 'lucide-react';
 import Profile from './profile';
 import { useSearchParams } from 'next/navigation';
@@ -192,10 +191,7 @@ export default function SectionView({
               </p>
               <p>{data.diagnostics}</p>
             </div>
-            <button className="range-button" onClick={() => router.refresh()}>
-              <RefreshCw size={15} />
-              Refresh
-            </button>
+
           </section>
         )}
         {data.monthly !== undefined && (

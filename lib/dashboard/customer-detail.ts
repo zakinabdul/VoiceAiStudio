@@ -1,21 +1,11 @@
 import 'server-only';
 
-import { createClient } from '@/lib/supabase/server';
+import { workspaceSession } from './session';
 
 export async function getCustomerDetail(id: string) {
-  const supabase = await createClient();
-  if (!supabase) return null;
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return null;
-  const { data: membership } = await supabase
-    .from('business_members')
-    .select('business_id')
-    .eq('user_id', user.id)
-    .limit(1)
-    .maybeSingle();
-  if (!membership) return null;
+  const session = await workspaceSession();
+  if (!session) return null;
+  const { supabase, membership, revision } = session;
   const { data: customer, error } = await supabase
     .from('customers')
     .select(
@@ -53,6 +43,8 @@ export async function getCustomerDetail(id: string) {
   if (calls.error || leads.error || followUps.error)
     throw Error('Could not load related activity');
   return {
+    business: membership.business_id,
+    revision,
     customer,
     calls: calls.data ?? [],
     leads: leads.data ?? [],

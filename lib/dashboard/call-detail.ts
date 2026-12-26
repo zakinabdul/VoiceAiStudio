@@ -2,9 +2,10 @@ import { readJob } from '@/lib/n8n/analysis';
 import 'server-only';
 import { rehearsalPrefix } from '@/lib/booking/rehearsal';
 
-import { createClient } from '@/lib/supabase/server';
+import { workspaceSession } from './session';
 
 export type CallDetail = {
+  revision: number;
   signedAt: string | null;
   job: Awaited<ReturnType<typeof readJob>>;
   business: string;
@@ -50,19 +51,9 @@ export type CallDetail = {
 };
 
 export async function getCallDetail(id: string): Promise<CallDetail | null> {
-  const supabase = await createClient();
-  if (!supabase) return null;
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return null;
-  const { data: membership } = await supabase
-    .from('business_members')
-    .select('business_id,role')
-    .eq('user_id', user.id)
-    .limit(1)
-    .maybeSingle();
-  if (!membership) return null;
+  const session = await workspaceSession();
+  if (!session) return null;
+  const { supabase, membership, revision } = session;
   const { data: row, error } = await supabase
     .from('calls')
     .select(
@@ -73,19 +64,19 @@ export async function getCallDetail(id: string): Promise<CallDetail | null> {
     .maybeSingle();
   if (error || !row) return null;
   const canReadTranscript = ['owner', 'admin'].includes(membership.role);
-  const signed = row.provider === 'sarvam'
-    ? await supabase.rpc('signed_delivery_history', {
-        p_business: membership.business_id, p_call: row.id,
-      }).limit(1).maybeSingle<{processed_at: string}>()
-    : null;
-  const details = canReadTranscript
-    ? await supabase
-        .rpc('call_private_details', {
-          p_business: membership.business_id,
-          p_id: id,
-        })
-        .maybeSingle()
-    : null;
+  const [signed, details, job] = await Promise.all([
+    row.provider === 'sarvam'
+      ? supabase.rpc('signed_delivery_history', {
+          p_business: membership.business_id, p_call: id,
+        }).limit(1).maybeSingle<{ processed_at: string }>()
+      : null,
+    canReadTranscript
+      ? supabase.rpc('call_private_details', {
+          p_business: membership.business_id, p_id: id,
+        }).maybeSingle()
+      : null,
+    row.provider === 'sarvam' ? readJob(membership.business_id, id) : null,
+  ]);
   if (details?.error) throw Error('Private call details unavailable');
   const privateFields = details?.data as {
     transcript?: unknown[];
@@ -146,6 +137,7 @@ export async function getCallDetail(id: string): Promise<CallDetail | null> {
   const config = call.raw_metadata?.reminder_config;
   const settings = config && typeof config === 'object' ? config : {};
   return {
+    revision,
     reminderBooking: appointmentTime
       ? {
           ...appointmentTime,
@@ -161,10 +153,7 @@ export async function getCallDetail(id: string): Promise<CallDetail | null> {
     signedAt: signed?.data?.processed_at ?? null,
     business: membership.business_id,
     owner: membership.role === 'owner',
-    job:
-      call.provider === 'sarvam'
-        ? await readJob(membership.business_id, id)
-        : null,
+    job,
     slot:
       typeof call.extracted_requirements?.preferred_reschedule_slot === 'string'
         ? call.extracted_requirements.preferred_reschedule_slot

@@ -1,3 +1,4 @@
+import ActivitySync from '@/components/dashboard/activity-sync';
 import { io } from 'next/cache';
 import { AnalysisPanel } from '@/components/dashboard/analysis';
 import Link from 'next/link';
@@ -46,6 +47,7 @@ async function CallDetails({ params }: { params: Promise<{ id: string }> }) {
     : '—';
   return (
     <main className="detail-page">
+      <ActivitySync business={call.business} revision={call.revision} />
       <header className="detail-header">
         <Link className="back-link" href="/calls">
           <ArrowLeft size={15} />

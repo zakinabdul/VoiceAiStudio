@@ -310,14 +310,14 @@ const demoRows: Record<string, SectionRecord[]> = {
   ],
 };
 
+const recordDate = new Intl.DateTimeFormat('en-IN', {
+  timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short',
+});
+
 function mapRow(section: string, row: Record<string, unknown>): SectionRecord {
   const date = (value: unknown) =>
     typeof value === 'string'
-      ? new Intl.DateTimeFormat('en-IN', {
-          timeZone: 'Asia/Kolkata',
-          dateStyle: 'medium',
-          timeStyle: 'short',
-        }).format(new Date(value))
+      ? recordDate.format(new Date(value))
       : '—';
   switch (section) {
     case 'calls':
@@ -692,7 +692,7 @@ export async function getSectionData(
     else if (events) {
       result.diagnostics = events.error
         ? 'Delivery history unavailable.'
-        : 'Checking the last 100 signed, processed events. Finish a call through your Sarvam deployment and refresh.';
+        : 'Checking the last 100 signed, processed events. Waiting for a signed call from your Sarvam deployment.';
       result.rows.forEach((row) => {
         if (row['Link status'] !== 'Linked') return;
         const match = events.data?.find(

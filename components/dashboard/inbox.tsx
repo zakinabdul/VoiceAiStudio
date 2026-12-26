@@ -2,7 +2,7 @@
 import { useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { Inbox as Tray, RefreshCw, ArrowUpRight } from 'lucide-react';
+import { Inbox as Tray, ArrowUpRight } from 'lucide-react';
 import type { Inbox } from '@/lib/dashboard/inbox';
 
 const links = [
@@ -49,7 +49,7 @@ export function InboxMenu({ inbox }: { inbox: Inbox }) {
         !document.querySelector(
           'dialog[open],input:focus,textarea:focus,select:focus',
         ) &&
-        !location.pathname.startsWith('/settings')
+        (box.current?.open || location.pathname === '/' || location.pathname === '/follow-ups')
       ) {
         last = Date.now();
         router.refresh();
@@ -93,16 +93,15 @@ export function InboxMenu({ inbox }: { inbox: Inbox }) {
         }}
       >
         <QueueLinks inbox={inbox} />
-        <button onClick={() => router.refresh()}>
-          <RefreshCw size={14} />
-          Refresh ·{' '}
+        <small>
+          Updated ·{' '}
           {new Date(inbox.updated).toLocaleTimeString('en-IN', {
             timeZone: 'Asia/Kolkata',
             hour: 'numeric',
             minute: '2-digit',
           })}{' '}
           IST
-        </button>
+        </small>
       </nav>
     </details>
   );

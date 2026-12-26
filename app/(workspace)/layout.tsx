@@ -1,3 +1,4 @@
+import ActivitySync from '@/components/dashboard/activity-sync';
 import { operatorAllowed } from '@/lib/pilot/setup';
 import { io } from 'next/cache';
 import { Suspense } from 'react';
@@ -35,6 +36,7 @@ async function Header() {
   const role = session?.membership.role ?? 'owner';
   return (
     <>
+      {session && <ActivitySync business={session.membership.business_id} revision={session.revision} />}
       <Link href="/settings" className="business-link">
         <span className="workspace-avatar">{name[0]}</span>
         <strong>{name}</strong>

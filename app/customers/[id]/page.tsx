@@ -1,3 +1,4 @@
+import ActivitySync from '@/components/dashboard/activity-sync';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { Suspense } from 'react';
@@ -46,6 +47,7 @@ async function CustomerDetails({
       : '—';
   return (
     <main className="detail-page">
+      <ActivitySync business={detail.business} revision={detail.revision} />
       <header className="detail-header">
         <Link className="back-link" href="/customers">
           <ArrowLeft size={15} />

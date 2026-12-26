@@ -28,7 +28,7 @@ export async function proxy(request: NextRequest) {
   // Only refresh cookies on workspace routes. The server verifies the user and
   // membership before any data read. Never authorize from getSession().
   if (
-    /^\/(?:calls|customers|leads|follow-ups|agents|analytics|settings)?\/?$/.test(
+    /^\/(?:calls(?:\/[^/]+)?|customers(?:\/[^/]+)?|leads|follow-ups|agents|analytics|settings)?\/?$/.test(
       path,
     )
   ) {
