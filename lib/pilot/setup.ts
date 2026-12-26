@@ -47,7 +47,7 @@ export type PilotSetup = {
   verified_at: string | null;
   evidence: string | null;
 };
-const checks = ['provider', 'terms', 'business', 'tested'] as const;
+const checks = ['provider', 'terms', 'ownerApproval', 'tested'] as const;
 export function parseChange(form: FormData) {
   const action = z
     .enum(['create', 'save', 'invite', 'revoke', 'verify', 'activate', 'pause'])

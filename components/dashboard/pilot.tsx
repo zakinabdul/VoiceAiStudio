@@ -270,7 +270,7 @@ export function Pilot({ setup: s }: { setup: PilotSetup }) {
                 live service.
               </p>
               {Object.entries({
-                business: 'Owner approved instructions and staff fallback',
+                ownerApproval: 'Owner approved instructions and staff fallback',
                 provider:
                   'Verified Sarvam workspace, agent, deployment and number',
                 terms: 'Commercial and telephony requirements confirmed',
